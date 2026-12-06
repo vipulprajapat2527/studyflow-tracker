@@ -2678,11 +2678,42 @@
               <div class="stat-card stat-card--goal">
                 <div class="stat-card__icon">🏋️</div>
                 <div>
-                  <p class="stat-card__label">Total Volume (kg)</p>
+                  <p class="stat-card__label" id="workoutTotalVolumeLabel">Total Volume (kg)</p>
                   <p class="stat-card__value" id="workoutTotalVolume">0</p>
                 </div>
               </div>
             </div>
+
+            <!-- Resume Workout Banner (shown only when workout_active exists) -->
+            <div id="workoutResumeCard" class="card workout-resume-card" style="display: none; margin-top: 1rem;">
+              <div class="workout-resume-card__content">
+                <div class="workout-resume-card__info">
+                  <div class="workout-resume-badge">
+                    <span class="workout-resume-pulse"></span>
+                    <span id="workoutResumeSplitName">Active Workout</span>
+                  </div>
+                  <p class="workout-resume-meta" id="workoutResumeDetails">In progress • 0 exercises</p>
+                </div>
+                <div class="workout-resume-card__actions">
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnDiscardResumeWorkout" style="color: var(--danger); min-height: 44px;">Discard</button>
+                  <button type="button" class="btn btn--primary btn--sm" id="btnResumeActiveWorkout" style="min-height: 44px;">Resume</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Today's Routine Banner (shown only if a routine is assigned to today's weekday) -->
+            <div id="workoutTodayRoutineBanner" class="workout-today-banner" style="display: none; margin-top: 1rem;">
+              <div class="workout-today-banner__content">
+                <div class="workout-today-banner__text">
+                  <span class="workout-today-banner__badge">Today</span>
+                  <strong class="workout-today-banner__name" id="workoutTodayRoutineName">Push Day</strong>
+                </div>
+                <button type="button" class="btn btn--primary btn--sm" id="btnStartTodayRoutine" style="min-height: 44px;">Start</button>
+              </div>
+            </div>
+
+            <!-- Plateau & Deload Alert Container (Above Today's Log) -->
+            <div id="workoutSmartAlertsContainer" style="display: none;"></div>
 
             <div class="card" style="margin-top: 1rem">
               <div
@@ -2694,7 +2725,7 @@
                 "
               >
                 <h3 class="card__title">Today's Log</h3>
-                <button class="btn btn--primary btn--sm" id="btnStartWorkout">
+                <button type="button" class="btn btn--primary btn--sm" id="btnStartWorkout" style="min-height: 44px;">
                   + Start Workout
                 </button>
               </div>
@@ -2709,7 +2740,10 @@
               ></div>
             </div>
 
-            <!-- Modal for adding workout -->
+            <!-- Muscle Recovery Map Card (Below Today's Log) -->
+            <div id="workoutMuscleRecoveryCard" class="card workout-recovery-card" style="margin-top: 1rem;"></div>
+
+            <!-- Modal for adding workout (legacy compatibility) -->
             <div id="workoutModalOverlay" class="modal-overlay" hidden>
               <div class="modal">
                 <div class="modal__header">
@@ -2774,80 +2808,293 @@
             <div class="analytics-header">
               <h2 class="section-title">Routines & PRs</h2>
               <p class="section-subtitle">
-                Your saved splits and personal records
+                Your workout routines, exercise library, and personal records
               </p>
             </div>
 
-            <div class="card" style="margin-bottom: 1rem">
-              <h3 class="card__title">Saved Splits</h3>
-              <div
-                id="workoutSplitsList"
-                style="
-                  margin-top: 1rem;
-                  display: flex;
-                  flex-direction: column;
-                  gap: 10px;
-                "
-              >
-                <div
-                  class="stat-card"
-                  style="
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                  "
-                >
+            <!-- Three Tabs: Routines | Exercises | PRs -->
+            <div class="workout-tabs-bar" role="tablist" aria-label="Routines and PRs sections">
+              <button type="button" class="workout-tab-btn active" role="tab" aria-selected="true" id="tabBtnWorkoutRoutines" data-tab="routines">
+                Routines
+              </button>
+              <button type="button" class="workout-tab-btn" role="tab" aria-selected="false" id="tabBtnWorkoutExercises" data-tab="exercises">
+                Exercises
+              </button>
+              <button type="button" class="workout-tab-btn" role="tab" aria-selected="false" id="tabBtnWorkoutPRs" data-tab="prs">
+                PRs
+              </button>
+            </div>
+
+            <!-- TAB 1: ROUTINES -->
+            <div id="workoutTabPanelRoutines" class="workout-tab-panel active">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h3 class="card__title" style="margin: 0;">My Routines</h3>
+                <button type="button" class="btn btn--primary btn--sm" id="btnCreateNewRoutine" style="min-height: 44px;">
+                  + New Routine
+                </button>
+              </div>
+
+              <!-- List of Routine Cards -->
+              <div id="workoutRoutinesList" class="workout-routines-grid">
+                <!-- Dynamically populated -->
+              </div>
+
+              <!-- Templates Section -->
+              <div class="card" style="margin-top: 1.5rem; margin-bottom: 1.5rem;">
+                <div class="card__header" style="margin-bottom: 0.75rem;">
                   <div>
-                    <strong style="color: var(--text)">Push Day</strong
-                    ><small style="display: block; color: var(--text-secondary)"
-                      >Chest, Shoulders, Triceps</small
-                    >
+                    <h3 class="card__title">Templates</h3>
+                    <p style="color: var(--text-secondary); font-size: 0.8125rem; margin-top: 2px;">
+                      Start with proven workout programs and customize them
+                    </p>
                   </div>
                 </div>
-                <div
-                  class="stat-card"
-                  style="
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                  "
-                >
-                  <div>
-                    <strong style="color: var(--text)">Pull Day</strong
-                    ><small style="display: block; color: var(--text-secondary)"
-                      >Back, Biceps, Forearms</small
-                    >
-                  </div>
-                </div>
-                <div
-                  class="stat-card"
-                  style="
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                  "
-                >
-                  <div>
-                    <strong style="color: var(--text)">Leg Day</strong
-                    ><small style="display: block; color: var(--text-secondary)"
-                      >Quads, Hamstrings, Calves</small
-                    >
-                  </div>
+                <div id="workoutTemplatesList" class="workout-templates-list">
+                  <!-- Dynamically populated with PPL, Upper/Lower, Full Body, Bro Split -->
                 </div>
               </div>
             </div>
 
-            <div class="card">
-              <h3 class="card__title">Personal Records (PRs)</h3>
-              <div
-                id="workoutPRsList"
-                style="
-                  margin-top: 1rem;
-                  display: flex;
-                  flex-direction: column;
-                  gap: 10px;
-                "
-              ></div>
+            <!-- TAB 2: EXERCISES (EXERCISE LIBRARY) -->
+            <div id="workoutTabPanelExercises" class="workout-tab-panel" style="display: none;">
+              <div class="card" style="margin-bottom: 1rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                  <h3 class="card__title" style="margin: 0;">Exercise Library</h3>
+                  <button type="button" class="btn btn--secondary btn--sm" id="btnOpenCustomExerciseModal" style="min-height: 44px;">
+                    + Custom Exercise
+                  </button>
+                </div>
+
+                <!-- Search Input -->
+                <div class="workout-picker-search-wrap" style="margin: 0.5rem 0;">
+                  <input
+                    type="search"
+                    class="input workout-picker-search"
+                    id="workoutLibrarySearch"
+                    placeholder="Search 100+ exercises..."
+                    autocomplete="off"
+                  />
+                </div>
+
+                <!-- Muscle Group Chips -->
+                <div class="workout-picker-chips" id="workoutLibraryMuscleChips" style="margin-bottom: 0.5rem;">
+                  <button type="button" class="workout-chip active" data-muscle="all">All</button>
+                  <button type="button" class="workout-chip workout-chip--fav" data-muscle="favorites">⭐ Favorites</button>
+                  <button type="button" class="workout-chip" data-muscle="Chest">Chest</button>
+                  <button type="button" class="workout-chip" data-muscle="Back">Back</button>
+                  <button type="button" class="workout-chip" data-muscle="Shoulders">Shoulders</button>
+                  <button type="button" class="workout-chip" data-muscle="Biceps">Biceps</button>
+                  <button type="button" class="workout-chip" data-muscle="Triceps">Triceps</button>
+                  <button type="button" class="workout-chip" data-muscle="Legs">Legs</button>
+                  <button type="button" class="workout-chip" data-muscle="Core">Core</button>
+                </div>
+
+                <!-- Equipment Filter Chips -->
+                <div class="workout-picker-chips" id="workoutLibraryEquipmentChips" style="margin-bottom: 0.75rem;">
+                  <button type="button" class="workout-chip active" data-equipment="all">All Equipment</button>
+                  <button type="button" class="workout-chip" data-equipment="Barbell">Barbell</button>
+                  <button type="button" class="workout-chip" data-equipment="Dumbbell">Dumbbell</button>
+                  <button type="button" class="workout-chip" data-equipment="Machine">Machine</button>
+                  <button type="button" class="workout-chip" data-equipment="Cable">Cable</button>
+                  <button type="button" class="workout-chip" data-equipment="Bodyweight">Bodyweight</button>
+                </div>
+
+                <!-- Library List -->
+                <div id="workoutLibraryList" class="workout-library-items-list">
+                  <!-- Populated dynamically -->
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 3: PRs -->
+            <div id="workoutTabPanelPRs" class="workout-tab-panel" style="display: none;">
+              <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                  <h3 class="card__title" style="margin: 0;">Personal Records (PRs)</h3>
+                  <small style="color: var(--text-secondary); font-size: 0.75rem;">Epley 1RM Estimate</small>
+                </div>
+                <div
+                  id="workoutPRsList"
+                  style="
+                    margin-top: 0.5rem;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                  "
+                ></div>
+              </div>
+            </div>
+
+            <!-- Routine Detail/Edit Modal -->
+            <div id="workoutRoutineEditorModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="routineEditorTitle" hidden>
+              <div class="workout-editor-sheet">
+                <div class="workout-sheet-header">
+                  <h3 class="workout-sheet-title" id="routineEditorTitle">Edit Routine</h3>
+                  <button type="button" class="btn-icon btn-icon--sm" id="btnCloseRoutineEditor" aria-label="Close">✕</button>
+                </div>
+
+                <div class="workout-editor-body">
+                  <!-- Name Field -->
+                  <div class="form-group" style="margin-bottom: 1rem;">
+                    <label class="form-label" for="routineEditorName">Routine Name *</label>
+                    <input
+                      type="text"
+                      class="input"
+                      id="routineEditorName"
+                      placeholder="e.g. Push Hypertrophy"
+                      autocomplete="off"
+                    />
+                    <small id="routineEditorNameError" style="color: var(--danger); font-size: 0.75rem; display: none; margin-top: 4px;">
+                      Routine name is required
+                    </small>
+                  </div>
+
+                  <!-- Day Assignment Chips -->
+                  <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label class="form-label">Assigned Days (Schedule)</label>
+                    <div class="workout-picker-chips" id="routineEditorDayChips">
+                      <button type="button" class="workout-chip" data-day="Mon">Mon</button>
+                      <button type="button" class="workout-chip" data-day="Tue">Tue</button>
+                      <button type="button" class="workout-chip" data-day="Wed">Wed</button>
+                      <button type="button" class="workout-chip" data-day="Thu">Thu</button>
+                      <button type="button" class="workout-chip" data-day="Fri">Fri</button>
+                      <button type="button" class="workout-chip" data-day="Sat">Sat</button>
+                      <button type="button" class="workout-chip" data-day="Sun">Sun</button>
+                    </div>
+                  </div>
+
+                  <!-- Exercise List -->
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                    <label class="form-label" style="margin: 0;" id="routineEditorExercisesLabel">Exercises (0)</label>
+                    <button type="button" class="btn btn--secondary btn--sm" id="btnRoutineAddExercise" style="min-height: 44px;">
+                      + Add Exercise
+                    </button>
+                  </div>
+
+                  <div id="routineEditorExercisesList" class="routine-editor-exercises-list">
+                    <!-- Populated dynamically -->
+                  </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="workout-editor-actions">
+                  <button type="button" class="btn btn--primary" id="btnRoutineStartNow" style="min-height: 44px; flex: 1;">
+                    Start This Routine
+                  </button>
+                  <button type="button" class="btn btn--secondary" id="btnSaveRoutine" style="min-height: 44px;">
+                    Save
+                  </button>
+                  <button type="button" class="btn btn--ghost" id="btnDeleteRoutine" style="color: var(--danger); min-height: 44px;">
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Custom Exercise Modal -->
+            <div id="workoutCustomExerciseModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="customExerciseModalTitle" hidden>
+              <div class="modal" style="max-width: 400px;">
+                <div class="modal__header">
+                  <h3 class="modal__title" id="customExerciseModalTitle">Add Custom Exercise</h3>
+                  <button type="button" class="btn-icon btn-icon--sm" id="btnCloseCustomExerciseModal" aria-label="Close">✕</button>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                  <label class="form-label" for="customExerciseNameInput">Exercise Name *</label>
+                  <input
+                    type="text"
+                    class="input"
+                    id="customExerciseNameInput"
+                    placeholder="e.g. Incline Cable Press"
+                    autocomplete="off"
+                  />
+                  <small id="customExerciseError" style="color: var(--danger); font-size: 0.75rem; display: none; margin-top: 4px;"></small>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1rem;">
+                  <label class="form-label" for="customExerciseMuscleSelect">Primary Muscle *</label>
+                  <select class="input" id="customExerciseMuscleSelect">
+                    <option value="Chest">Chest</option>
+                    <option value="Back">Back</option>
+                    <option value="Shoulders">Shoulders</option>
+                    <option value="Biceps">Biceps</option>
+                    <option value="Triceps">Triceps</option>
+                    <option value="Legs">Legs</option>
+                    <option value="Core">Core</option>
+                  </select>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                  <label class="form-label" for="customExerciseEquipmentSelect">Equipment *</label>
+                  <select class="input" id="customExerciseEquipmentSelect">
+                    <option value="Barbell">Barbell</option>
+                    <option value="Dumbbell">Dumbbell</option>
+                    <option value="Machine">Machine</option>
+                    <option value="Cable">Cable</option>
+                    <option value="Bodyweight">Bodyweight</option>
+                  </select>
+                </div>
+
+                <div style="display: flex; gap: 0.75rem;">
+                  <button type="button" class="btn btn--ghost" id="btnCancelCustomExercise" style="flex: 1; min-height: 44px;">
+                    Cancel
+                  </button>
+                  <button type="button" class="btn btn--primary" id="btnSaveCustomExercise" style="flex: 1; min-height: 44px;">
+                    Save
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Exercise Detail Sheet Modal -->
+            <div id="workoutExerciseDetailModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="exerciseDetailName" hidden>
+              <div class="workout-detail-sheet">
+                <div class="workout-sheet-header">
+                  <div>
+                    <h3 class="workout-sheet-title" id="exerciseDetailName">Barbell Bench Press</h3>
+                    <div style="display: flex; gap: 6px; margin-top: 4px;" id="exerciseDetailTags">
+                      <!-- Muscle & Equipment badges -->
+                    </div>
+                  </div>
+                  <button type="button" class="btn-icon btn-icon--sm" id="btnCloseExerciseDetail" aria-label="Close">✕</button>
+                </div>
+
+                <div class="workout-detail-body">
+                  <!-- Personal Best Section -->
+                  <div class="workout-detail-card" style="margin-bottom: 1rem;">
+                    <h4 class="workout-detail-card__title">Personal Best</h4>
+                    <div class="workout-detail-pb-grid">
+                      <div>
+                        <span class="workout-detail-stat-label">Best Weight</span>
+                        <strong class="workout-detail-stat-value" id="exerciseDetailBestWeight">—</strong>
+                      </div>
+                      <div>
+                        <span class="workout-detail-stat-label">Est. 1RM (Epley)</span>
+                        <strong class="workout-detail-stat-value" id="exerciseDetailBest1RM">—</strong>
+                      </div>
+                    </div>
+                    <small style="display: block; color: var(--text-secondary); font-size: 0.75rem; margin-top: 6px;" id="exerciseDetailPRDate"></small>
+                  </div>
+
+                  <!-- Last 5 Sessions Section -->
+                  <div class="workout-detail-card">
+                    <h4 class="workout-detail-card__title">Recent Sessions (Last 5)</h4>
+                    <div id="exerciseDetailSessionsList" class="workout-detail-sessions-list">
+                      <!-- Populated dynamically -->
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Custom Exercise Actions (if custom) -->
+                <div id="exerciseDetailCustomActions" style="display: none; gap: 0.75rem; margin-top: 1rem;">
+                  <button type="button" class="btn btn--secondary btn--sm" id="btnEditCurrentCustomExercise" style="flex: 1; min-height: 44px;">
+                    Edit
+                  </button>
+                  <button type="button" class="btn btn--danger btn--ghost btn--sm" id="btnDeleteCurrentCustomExercise" style="flex: 1; min-height: 44px;">
+                    Delete
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
 
@@ -2862,88 +3109,766 @@
               <p class="section-subtitle">Progress tracking and body metrics</p>
             </div>
 
-            <div class="card" style="margin-bottom: 1rem">
-              <h3 class="card__title">Body Transformation</h3>
-              <div
-                style="
-                  display: flex;
-                  gap: 1rem;
-                  margin-top: 1rem;
-                  align-items: flex-end;
-                "
-              >
-                <div style="flex: 1">
-                  <label class="form-label">Current Weight (kg)</label>
-                  <input
-                    type="number"
-                    class="input"
-                    id="workoutCurrentWeight"
-                    placeholder="80"
-                  />
-                </div>
-                <div style="flex: 1">
-                  <label class="form-label">Goal Weight (kg)</label>
-                  <input
-                    type="number"
-                    class="input"
-                    id="workoutGoalWeight"
-                    placeholder="75"
-                  />
-                </div>
-                <button class="btn btn--primary" id="btnSaveBodyMetrics">
-                  Save
+            <!-- Tabs: Stats | History | Body -->
+            <div class="workout-tabs-bar" id="workoutAnalyticsTabsBar" role="tablist" aria-label="Workout Analytics sections">
+              <button type="button" class="workout-tab-btn active" role="tab" aria-selected="true" id="tabBtnAnalyticsStats" data-tab="stats">Stats</button>
+              <button type="button" class="workout-tab-btn" role="tab" aria-selected="false" id="tabBtnAnalyticsHistory" data-tab="history">History</button>
+              <button type="button" class="workout-tab-btn" role="tab" aria-selected="false" id="tabBtnAnalyticsBody" data-tab="body">Body</button>
+            </div>
+
+            <!-- TAB 1: STATS -->
+            <div id="workoutAnalyticsPanelStats" class="workout-tab-panel" style="display: block;">
+              <!-- Weekly Summary Share Card Button -->
+              <div style="display: flex; justify-content: flex-end; margin-bottom: 0.75rem;">
+                <button type="button" class="btn btn--secondary btn--sm" id="btnOpenWeeklySummary" onclick="WorkoutSmart.openWeeklySummaryModal()" style="min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-weight: 700;">
+                  <span aria-hidden="true">📊</span> Weekly Summary
                 </button>
               </div>
-              <div
-                id="bodyTransformationProgress"
-                style="margin-top: 1rem"
-              ></div>
+
+              <!-- 2x2 Summary Cards Grid -->
+              <div class="workout-summary-grid">
+                <div class="stat-card" style="padding: 12px 14px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between;">
+                    <span style="font-size: 0.6875rem; color: var(--text-secondary); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Total Workouts</span>
+                    <i class="fa-solid fa-dumbbell" style="color: var(--primary); font-size: 0.875rem;"></i>
+                  </div>
+                  <div id="statTotalWorkouts" style="font-size: 1.375rem; font-weight: 800; color: var(--text); margin-top: 4px;">0</div>
+                </div>
+                <div class="stat-card" style="padding: 12px 14px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between;">
+                    <span style="font-size: 0.6875rem; color: var(--text-secondary); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Total Volume</span>
+                    <i class="fa-solid fa-weight-hanging" style="color: var(--primary); font-size: 0.875rem;"></i>
+                  </div>
+                  <div id="statTotalVolume" style="font-size: 1.375rem; font-weight: 800; color: var(--text); margin-top: 4px;">0 kg</div>
+                </div>
+                <div class="stat-card" style="padding: 12px 14px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between;">
+                    <span style="font-size: 0.6875rem; color: var(--text-secondary); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">This Week</span>
+                    <i class="fa-solid fa-calendar-check" style="color: var(--primary); font-size: 0.875rem;"></i>
+                  </div>
+                  <div id="statThisWeekWorkouts" style="font-size: 1.375rem; font-weight: 800; color: var(--text); margin-top: 4px;">0</div>
+                </div>
+                <div class="stat-card" style="padding: 12px 14px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between;">
+                    <span style="font-size: 0.6875rem; color: var(--text-secondary); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Avg Duration</span>
+                    <i class="fa-solid fa-clock" style="color: var(--primary); font-size: 0.875rem;"></i>
+                  </div>
+                  <div id="statAvgDuration" style="font-size: 1.375rem; font-weight: 800; color: var(--text); margin-top: 4px;">0 min</div>
+                </div>
+              </div>
+
+              <!-- Stats Empty State (shown if 0 workouts) -->
+              <div id="workoutStatsEmptyState" style="display: none; background: var(--bg-card); border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 1.5rem; text-align: center; margin-bottom: 1rem;">
+                <p style="color: var(--text-secondary); margin: 0; font-size: 0.875rem;">Finish a workout to see your stats.</p>
+              </div>
+
+              <!-- Calorie Burn Trend (Last 7 Days) Card (Kept from existing) -->
+              <div class="card" style="margin-bottom: 1rem">
+                <h3 class="card__title">Calorie Burn Trend (Last 7 Days)</h3>
+                <div
+                  id="workoutCalorieChart"
+                  style="
+                    display: flex;
+                    align-items: flex-end;
+                    justify-content: space-around;
+                    height: 150px;
+                    margin-top: 1.5rem;
+                    padding-top: 1rem;
+                    border-bottom: 1px solid var(--border);
+                  "
+                ></div>
+              </div>
+
+              <!-- Weekly Volume Chart (Last 8 Weeks) -->
+              <div class="card" style="margin-bottom: 1rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <h3 class="card__title" style="margin-bottom: 0;">Weekly Volume (Last 8 Weeks)</h3>
+                  <span id="statWeeklyVolumeAvg" style="font-size: 0.75rem; color: var(--text-secondary);"></span>
+                </div>
+                <div
+                  id="workoutWeeklyVolumeChart"
+                  style="
+                    display: flex;
+                    align-items: flex-end;
+                    justify-content: space-around;
+                    height: 150px;
+                    margin-top: 1.5rem;
+                    padding-top: 1rem;
+                    border-bottom: 1px solid var(--border);
+                  "
+                ></div>
+              </div>
+
+              <!-- Per-Exercise Progress -->
+              <div class="card" style="margin-bottom: 1rem;">
+                <h3 class="card__title" style="margin-bottom: 0.75rem;">Per-Exercise Progress</h3>
+                
+                <div style="margin-bottom: 0.75rem;">
+                  <label class="form-label" style="font-size: 0.75rem; margin-bottom: 4px;">Select Exercise</label>
+                  <select id="workoutProgressExerciseSelect" class="input" style="min-height: 44px; width: 100%;">
+                    <option value="">No exercises with logged data</option>
+                  </select>
+                </div>
+
+                <!-- Metric Toggle Chips & Range Chips -->
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+                  <div class="workout-filter-chips" id="workoutProgressMetricChips" style="margin-bottom: 0;">
+                    <button type="button" class="workout-chip active" data-metric="topWeight">Top Weight</button>
+                    <button type="button" class="workout-chip" data-metric="est1RM">Est. 1RM</button>
+                    <button type="button" class="workout-chip" data-metric="volume">Volume</button>
+                  </div>
+                  <div class="workout-filter-chips" id="workoutProgressRangeChips" style="margin-bottom: 0;">
+                    <button type="button" class="workout-chip" data-range="1M">1M</button>
+                    <button type="button" class="workout-chip active" data-range="3M">3M</button>
+                    <button type="button" class="workout-chip" data-range="ALL">All</button>
+                  </div>
+                </div>
+
+                <!-- Latest value and delta -->
+                <div id="workoutProgressSummary" style="display: flex; align-items: baseline; gap: 0.75rem; margin-bottom: 0.75rem;">
+                  <span id="workoutProgressLatestVal" style="font-size: 1.375rem; font-weight: 800; color: var(--text);">—</span>
+                  <span id="workoutProgressDelta" style="font-size: 0.8125rem; font-weight: 700;"></span>
+                </div>
+
+                <!-- Responsive Inline SVG Line Chart Container -->
+                <div id="workoutProgressChartContainer" style="width: 100%; min-height: 160px; overflow-x: auto;"></div>
+              </div>
+
+              <!-- Muscle Split -->
+              <div class="card" style="margin-bottom: 1rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                  <h3 class="card__title" style="margin-bottom: 0;">Muscle Split</h3>
+                  <div class="workout-filter-chips" id="workoutMuscleSplitTimeChips" style="margin-bottom: 0;">
+                    <button type="button" class="workout-chip active" data-timeframe="week">This Week</button>
+                    <button type="button" class="workout-chip" data-timeframe="month">This Month</button>
+                  </div>
+                </div>
+                <div id="workoutMuscleSplitBars" style="display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.5rem;"></div>
+              </div>
             </div>
 
-            <div class="card" style="margin-bottom: 1rem">
-              <h3 class="card__title">Calorie Burn Trend (Last 7 Days)</h3>
-              <div
-                id="workoutCalorieChart"
-                style="
-                  display: flex;
-                  align-items: flex-end;
-                  justify-content: space-around;
-                  height: 150px;
-                  margin-top: 1.5rem;
-                  padding-top: 1rem;
-                  border-bottom: 1px solid var(--border);
-                "
-              ></div>
+            <!-- TAB 2: HISTORY -->
+            <div id="workoutAnalyticsPanelHistory" class="workout-tab-panel" style="display: none;">
+              <!-- Month Calendar Card -->
+              <div class="card" style="margin-bottom: 1rem; padding: 1rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnCalPrevMonth" style="min-width: 44px; min-height: 44px; font-size: 1.1rem;" title="Previous Month" aria-label="Previous Month">
+                    <i class="fa-solid fa-chevron-left"></i>
+                  </button>
+                  <div id="workoutCalMonthTitle" style="font-weight: 700; font-size: 0.9375rem; color: var(--text);">November 2026</div>
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnCalNextMonth" style="min-width: 44px; min-height: 44px; font-size: 1.1rem;" title="Next Month" aria-label="Next Month">
+                    <i class="fa-solid fa-chevron-right"></i>
+                  </button>
+                </div>
+                <!-- Day headers Mon-Sun -->
+                <div style="display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 0.6875rem; font-weight: 700; color: var(--text-secondary); margin-bottom: 0.375rem;">
+                  <div>M</div><div>T</div><div>W</div><div>T</div><div>F</div><div>S</div><div>S</div>
+                </div>
+                <!-- Calendar Days Grid -->
+                <div id="workoutCalendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center;"></div>
+                
+                <!-- Active Date Filter Indicator -->
+                <div id="workoutCalActiveFilter" style="display: none; align-items: center; justify-content: space-between; background: var(--bg-card-hover); padding: 8px 12px; border-radius: var(--radius-xs); margin-top: 0.75rem; font-size: 0.8125rem;">
+                  <span id="workoutCalFilterText" style="color: var(--text); font-weight: 600;">Showing date</span>
+                  <button type="button" id="btnClearCalFilter" class="btn btn--ghost btn--sm" style="min-height: 44px; padding: 4px 12px; font-size: 0.75rem; color: var(--primary);">Clear Filter</button>
+                </div>
+              </div>
+
+              <!-- Workout History List -->
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                <h3 style="font-size: 0.9375rem; font-weight: 700; color: var(--text); margin: 0;">Workout History</h3>
+                <span id="workoutHistoryCount" style="font-size: 0.75rem; color: var(--text-secondary);"></span>
+              </div>
+              <div id="workoutHistoryList" style="display: flex; flex-direction: column; gap: 0.75rem;"></div>
+              
+              <!-- Empty state -->
+              <div id="workoutHistoryEmptyState" style="display: none; text-align: center; padding: 2rem 1rem;">
+                <i class="fa-solid fa-dumbbell" style="font-size: 2.25rem; color: var(--text-secondary); margin-bottom: 0.75rem; display: block;"></i>
+                <p style="color: var(--text); font-weight: 600; margin-bottom: 0.25rem;">No workouts yet. Start your first one!</p>
+                <p style="color: var(--text-secondary); font-size: 0.8125rem;">Completed workouts will appear here with detailed logs and stats.</p>
+              </div>
             </div>
 
-            <div
-              class="card"
-              style="
-                border: 1px solid var(--danger);
-                background: var(--danger-light);
-              "
-            >
-              <h3 class="card__title" style="color: var(--danger)">
-                Danger Zone
-              </h3>
-              <p
-                style="
-                  color: var(--text-secondary);
-                  font-size: 0.9rem;
-                  margin: 0.5rem 0 1rem 0;
-                "
-              >
-                This will permanently delete all premium workout data.
-              </p>
-              <button
-                class="btn btn--danger"
-                style="width: 100%"
-                id="btnResetWorkoutData"
-              >
-                Reset Workout Data
+            <!-- TAB 3: BODY -->
+            <div id="workoutAnalyticsPanelBody" class="workout-tab-panel" style="display: none;">
+              <!-- Workout Preferences Row (Body Tab Access) -->
+              <button type="button" class="card workout-pref-entry-btn" style="margin-bottom: 1rem;" id="btnOpenWorkoutPreferencesRow" onclick="WorkoutSmart.openPreferencesSheet()">
+                <span style="display: flex; justify-content: space-between; align-items: center; min-height: 44px; width: 100%; text-align: left;">
+                  <span style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.25rem;" aria-hidden="true">⚙️</span>
+                    <span>
+                      <strong style="color: var(--text); font-size: 0.9375rem; display: block;">Workout Preferences</strong>
+                      <small style="display: block; color: var(--text-secondary); font-size: 0.75rem;">Rest timer, audio, wake lock, units (kg/lb)</small>
+                    </span>
+                  </span>
+                  <span style="color: var(--text-muted); font-size: 1.1rem;" aria-hidden="true">›</span>
+                </span>
               </button>
+
+              <!-- Body Transformation Card (retained & upgraded) -->
+              <div class="card" style="margin-bottom: 1rem">
+                <h3 class="card__title">Body Transformation</h3>
+                <div
+                  style="
+                    display: flex;
+                    gap: 0.75rem;
+                    margin-top: 1rem;
+                    align-items: flex-end;
+                    flex-wrap: wrap;
+                  "
+                >
+                  <div style="flex: 1; min-width: 110px;">
+                    <label class="form-label" id="workoutCurrentWeightLabel" for="workoutCurrentWeight" style="font-size: 0.75rem;">Current Weight (kg)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="1"
+                      max="1100"
+                      class="input"
+                      id="workoutCurrentWeight"
+                      placeholder="59"
+                      style="min-height: 44px;"
+                    />
+                  </div>
+                  <div style="flex: 1; min-width: 110px;">
+                    <label class="form-label" id="workoutGoalWeightLabel" for="workoutGoalWeight" style="font-size: 0.75rem;">Goal Weight (kg)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="1"
+                      max="1100"
+                      class="input"
+                      id="workoutGoalWeight"
+                      placeholder="75"
+                      style="min-height: 44px;"
+                    />
+                  </div>
+                  <button class="btn btn--primary" id="btnSaveBodyMetrics" style="min-height: 44px; min-width: 80px;">
+                    Save
+                  </button>
+                </div>
+
+                <!-- Progress Bar & Goal Wording -->
+                <div id="bodyTransformationProgress" style="margin-top: 1.25rem;">
+                  <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.375rem;">
+                    <span id="workoutGoalWording" style="font-size: 0.8125rem; font-weight: 600; color: var(--text);"></span>
+                    <span id="workoutGoalPercentage" style="font-size: 0.8125rem; font-weight: 700; color: var(--primary);">0%</span>
+                  </div>
+                  <div style="height: 10px; background: var(--bg-card-hover); border-radius: 999px; overflow: hidden;">
+                    <div id="workoutGoalProgressBar" style="height: 100%; width: 0%; background: var(--primary); border-radius: 999px; transition: width 0.3s ease;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Body Weight Trend Graph & Log -->
+              <div class="card" style="margin-bottom: 1rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+                  <h3 class="card__title" style="margin-bottom: 0;">Weight Trend</h3>
+                  <div class="workout-filter-chips" id="workoutWeightRangeChips" style="margin-bottom: 0;">
+                    <button type="button" class="workout-chip" data-range="1M">1M</button>
+                    <button type="button" class="workout-chip active" data-range="3M">3M</button>
+                    <button type="button" class="workout-chip" data-range="ALL">All</button>
+                  </div>
+                </div>
+
+                <div id="workoutWeightChartContainer" style="width: 100%; min-height: 160px; margin-bottom: 1rem;"></div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <h4 style="font-size: 0.8125rem; font-weight: 700; color: var(--text); margin: 0;">Weight History Log</h4>
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnOpenAddWeightModal" style="min-height: 44px; font-size: 0.75rem; color: var(--primary);">
+                    <i class="fa-solid fa-plus"></i> Add Entry
+                  </button>
+                </div>
+                <div id="workoutWeightLogList" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 200px; overflow-y: auto;"></div>
+              </div>
+
+              <!-- Body Measurements (cm) Card -->
+              <div class="card" style="margin-bottom: 1rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+                  <h3 class="card__title" style="margin-bottom: 0;">Body Measurements</h3>
+                  <button type="button" class="btn btn--primary btn--sm" id="btnOpenLogMeasurementsModal" style="min-height: 44px; padding: 0 12px; font-size: 0.8125rem;">
+                    <i class="fa-solid fa-ruler-combined"></i> Log Measurements
+                  </button>
+                </div>
+
+                <!-- Latest 5-stat grid -->
+                <div id="workoutLatestMeasurementsGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 0.5rem; margin-bottom: 1rem;"></div>
+
+                <!-- Measurement Graph Selector -->
+                <div class="workout-filter-chips" id="workoutMeasurementTypeChips" style="margin-bottom: 0.75rem;">
+                  <button type="button" class="workout-chip active" data-type="chest">Chest</button>
+                  <button type="button" class="workout-chip" data-type="shoulders">Shoulders</button>
+                  <button type="button" class="workout-chip" data-type="arms">Arms</button>
+                  <button type="button" class="workout-chip" data-type="waist">Waist</button>
+                  <button type="button" class="workout-chip" data-type="thighs">Thighs</button>
+                </div>
+                <div id="workoutMeasurementChartContainer" style="width: 100%; min-height: 160px; margin-bottom: 1rem;"></div>
+
+                <h4 style="font-size: 0.8125rem; font-weight: 700; color: var(--text); margin: 0 0 0.5rem 0;">Past Measurements</h4>
+                <div id="workoutMeasurementsLogList" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 180px; overflow-y: auto;"></div>
+              </div>
+
+              <!-- DANGER ZONE (Kept at bottom of Body tab as required) -->
+              <!-- DATA EXPORT AND IMPORT CARD -->
+              <div class="card" id="workoutDataBackupCard" style="margin-bottom: 1rem;">
+                <h3 class="card__title" style="display: flex; align-items: center; gap: 8px;">
+                  <span aria-hidden="true">💾</span> Data
+                </h3>
+                <p style="color: var(--text-secondary); font-size: 0.8125rem; margin: 0.25rem 0 0.875rem 0;">
+                  Export your full workout logs as JSON backup or CSV spreadsheet, or restore from a backup file.
+                </p>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                  <button type="button" class="btn btn--secondary" id="btnExportWorkoutJson" onclick="WorkoutSmart.exportWorkoutJSON()" style="min-height: 44px; width: 100%; justify-content: center; gap: 8px; font-weight: 600;">
+                    <span aria-hidden="true">📦</span> Export JSON (Full Backup)
+                  </button>
+                  <button type="button" class="btn btn--secondary" id="btnExportWorkoutCsv" onclick="WorkoutSmart.exportWorkoutCSV()" style="min-height: 44px; width: 100%; justify-content: center; gap: 8px; font-weight: 600;">
+                    <span aria-hidden="true">📄</span> Export CSV (Sets Spreadsheet)
+                  </button>
+                  <button type="button" class="btn btn--ghost" id="btnImportWorkoutBackup" onclick="document.getElementById('workoutBackupFileInput').click()" style="min-height: 44px; width: 100%; justify-content: center; gap: 8px; border: 1px dashed var(--border); font-weight: 600;"><span aria-hidden="true">📥</span> Import backup (.json)</button>
+                    <!-- hidden file input -->
+                    <input type="file" id="workoutBackupFileInput" accept=".json,application/json" style="display: none;" onchange="WorkoutSmart.handleImportFile(event)" />
+                  <!-- end import -->
+                </div>
+              </div>
+
+              <div
+                class="card"
+                style="
+                  border: 1px solid var(--danger);
+                  background: var(--danger-light);
+                  margin-bottom: 1rem;
+                "
+              >
+                <h3 class="card__title" style="color: var(--danger)">
+                  Danger Zone
+                </h3>
+                <p
+                  style="
+                    color: var(--text-secondary);
+                    font-size: 0.875rem;
+                    margin: 0.5rem 0 1rem 0;
+                  "
+                >
+                  This will permanently delete all workout history, routines, custom exercises, PRs, body weight logs, and measurements.
+                </p>
+                <button
+                  class="btn btn--danger"
+                  style="width: 100%; min-height: 44px;"
+                  id="btnResetWorkoutData"
+                >
+                  <i class="fa-solid fa-triangle-exclamation"></i> Reset Workout Data
+                </button>
+              </div>
+            </div>
+
+            <!-- MODAL: WORKOUT HISTORY DETAIL & EDIT SCREEN -->
+            <div class="modal-backdrop" id="workoutHistoryDetailModal" role="dialog" aria-modal="true" aria-label="Workout Details" hidden>
+              <div class="modal-content workout-editor-sheet" style="max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; padding: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);">
+                  <div>
+                    <h3 style="margin: 0; font-size: 1.0625rem; font-weight: 700; color: var(--text);">Workout Details</h3>
+                    <span id="historyDetailDate" style="font-size: 0.75rem; color: var(--text-secondary);"></span>
+                  </div>
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnCloseHistoryDetailModal" style="min-height: 44px; min-width: 44px; font-size: 1.25rem;" title="Close" aria-label="Close">&times;</button>
+                </div>
+
+                <div style="padding: 1.25rem; overflow-y: auto; flex: 1;">
+                  <!-- Workout Split Name -->
+                  <div style="margin-bottom: 1rem;">
+                    <label class="form-label" style="font-size: 0.75rem;">Workout Name / Split</label>
+                    <input type="text" id="historyDetailSplitName" class="input" style="min-height: 44px;" />
+                  </div>
+
+                  <!-- Quick Stats Grid -->
+                  <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 1.25rem; text-align: center;">
+                    <div class="stat-card" style="padding: 8px 4px;">
+                      <small style="font-size: 0.6875rem; color: var(--text-secondary); display: block;">Duration</small>
+                      <strong id="historyDetailDuration" style="font-size: 0.8125rem; color: var(--text);">0 min</strong>
+                    </div>
+                    <div class="stat-card" style="padding: 8px 4px;">
+                      <small style="font-size: 0.6875rem; color: var(--text-secondary); display: block;">Volume</small>
+                      <strong id="historyDetailVolume" style="font-size: 0.8125rem; color: var(--text);">0 kg</strong>
+                    </div>
+                    <div class="stat-card" style="padding: 8px 4px;">
+                      <small style="font-size: 0.6875rem; color: var(--text-secondary); display: block;">Sets</small>
+                      <strong id="historyDetailSets" style="font-size: 0.8125rem; color: var(--text);">0</strong>
+                    </div>
+                    <div class="stat-card" style="padding: 8px 4px;">
+                      <small style="font-size: 0.6875rem; color: var(--text-secondary); display: block;">Calories</small>
+                      <strong id="historyDetailCalories" style="font-size: 0.8125rem; color: var(--text);">0</strong>
+                    </div>
+                  </div>
+
+                  <!-- PRs Achieved Badge if any -->
+                  <div id="historyDetailPrsBadgeContainer" style="margin-bottom: 1rem; display: none;"></div>
+
+                  <!-- Exercises List Editor -->
+                  <div id="historyDetailExercisesList" style="display: flex; flex-direction: column; gap: 1rem;"></div>
+                </div>
+
+                <!-- Footer Actions -->
+                <div style="padding: 1rem 1.25rem; border-top: 1px solid var(--border); display: flex; gap: 0.75rem; justify-content: space-between; align-items: center; background: var(--bg-card);">
+                  <button type="button" class="btn btn--danger" id="btnDeleteHistoryWorkout" style="min-height: 44px; padding: 0 14px;">
+                    <i class="fa-solid fa-trash"></i> Delete
+                  </button>
+                  <div style="display: flex; gap: 0.5rem;">
+                    <button type="button" class="btn btn--ghost" id="btnCancelHistoryEdit" style="min-height: 44px; padding: 0 14px;">Cancel</button>
+                    <button type="button" class="btn btn--primary" id="btnSaveHistoryWorkoutEdit" style="min-height: 44px; padding: 0 14px;">
+                      <i class="fa-solid fa-check"></i> Save Changes
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- MODAL: ADD WEIGHT LOG ENTRY -->
+            <div class="modal-backdrop" id="workoutLogWeightModal" role="dialog" aria-modal="true" aria-label="Log Body Weight" hidden>
+              <div class="modal-content" style="max-width: 360px; padding: 1.25rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                  <h3 style="margin: 0; font-size: 1rem; font-weight: 700; color: var(--text);">Log Body Weight</h3>
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnCloseLogWeightModal" style="min-height: 44px; min-width: 44px; font-size: 1.2rem;" aria-label="Close">&times;</button>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+                  <div>
+                    <label class="form-label" style="font-size: 0.75rem;">Date</label>
+                    <input type="date" id="logWeightDateInput" class="input" style="min-height: 44px;" />
+                  </div>
+                  <div>
+                    <label class="form-label" id="logWeightValueLabel" for="logWeightValueInput" style="font-size: 0.75rem;">Weight (kg)</label>
+                    <input type="number" step="0.1" min="1" max="500" id="logWeightValueInput" class="input" placeholder="e.g. 60.5" style="min-height: 44px;" />
+                  </div>
+                  <div id="logWeightError" style="display: none; color: var(--danger); font-size: 0.75rem;"></div>
+                  <div style="display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.5rem;">
+                    <button type="button" class="btn btn--ghost" id="btnCancelLogWeight" style="min-height: 44px;">Cancel</button>
+                    <button type="button" class="btn btn--primary" id="btnSaveLogWeight" style="min-height: 44px;">Save Entry</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- MODAL: LOG BODY MEASUREMENTS -->
+            <div class="modal-backdrop" id="workoutMeasurementsModal" role="dialog" aria-modal="true" aria-label="Log Measurements" hidden>
+              <div class="modal-content" style="max-width: 380px; padding: 1.25rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                  <h3 style="margin: 0; font-size: 1rem; font-weight: 700; color: var(--text);">Log Measurements</h3>
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnCloseMeasurementsModal" style="min-height: 44px; min-width: 44px; font-size: 1.2rem;" aria-label="Close">&times;</button>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+                  <div>
+                    <label class="form-label" style="font-size: 0.75rem;">Date</label>
+                    <input type="date" id="measurementDateInput" class="input" style="min-height: 44px;" />
+                  </div>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                    <div>
+                      <label class="form-label" style="font-size: 0.75rem;">Chest (cm)</label>
+                      <input type="number" step="0.5" min="1" max="300" id="measureChestInput" class="input" placeholder="100" style="min-height: 44px;" />
+                    </div>
+                    <div>
+                      <label class="form-label" style="font-size: 0.75rem;">Shoulders (cm)</label>
+                      <input type="number" step="0.5" min="1" max="300" id="measureShouldersInput" class="input" placeholder="115" style="min-height: 44px;" />
+                    </div>
+                    <div>
+                      <label class="form-label" style="font-size: 0.75rem;">Arms (cm)</label>
+                      <input type="number" step="0.5" min="1" max="100" id="measureArmsInput" class="input" placeholder="38" style="min-height: 44px;" />
+                    </div>
+                    <div>
+                      <label class="form-label" style="font-size: 0.75rem;">Waist (cm)</label>
+                      <input type="number" step="0.5" min="1" max="300" id="measureWaistInput" class="input" placeholder="82" style="min-height: 44px;" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="form-label" style="font-size: 0.75rem;">Thighs (cm)</label>
+                    <input type="number" step="0.5" min="1" max="200" id="measureThighsInput" class="input" placeholder="58" style="min-height: 44px;" />
+                  </div>
+                  <div id="measurementsError" style="display: none; color: var(--danger); font-size: 0.75rem;"></div>
+                  <div style="display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.5rem;">
+                    <button type="button" class="btn btn--ghost" id="btnCancelMeasurements" style="min-height: 44px;">Cancel</button>
+                    <button type="button" class="btn btn--primary" id="btnSaveMeasurements" style="min-height: 44px;">Save Measurements</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- MODAL: STRONG CONFIRM RESET DANGER ZONE -->
+            <div class="modal-backdrop" id="workoutResetDangerModal" role="dialog" aria-modal="true" aria-label="Confirm Reset Workout Data" hidden>
+              <div class="modal-content" style="max-width: 360px; padding: 1.25rem;">
+                <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--danger); margin-bottom: 0.75rem;">
+                  <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.25rem;"></i>
+                  <h3 style="margin: 0; font-size: 1rem; font-weight: 700;">Confirm Reset</h3>
+                </div>
+                <p style="font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 1rem; line-height: 1.4;">
+                  This will permanently delete all your workout history, routines, custom exercises, PRs, weight logs, and body measurements. This action <strong>cannot</strong> be undone.
+                </p>
+                <div style="margin-bottom: 1rem;">
+                  <label class="form-label" style="font-size: 0.75rem; margin-bottom: 4px;">Type <strong>RESET</strong> to confirm:</label>
+                  <input type="text" id="resetConfirmTextInput" class="input" placeholder="RESET" style="min-height: 44px;" autocomplete="off" />
+                </div>
+                <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
+                  <button type="button" class="btn btn--ghost" id="btnCancelDangerReset" style="min-height: 44px;">Cancel</button>
+                  <button type="button" class="btn btn--danger" id="btnConfirmDangerReset" style="min-height: 44px;" disabled>Reset All Data</button>
+                </div>
+              </div>
             </div>
           </section>
+
+          <!-- SHARED WORKOUT OVERLAYS (outside .view sections so Active Workout opens from any Workout tab) -->
+            <!-- Start Workout Bottom Sheet -->
+            <div id="workoutStartBottomSheet" class="modal-overlay workout-sheet-overlay" role="dialog" aria-modal="true" aria-label="Start Workout" hidden>
+              <div class="workout-bottom-sheet">
+                <div class="workout-sheet-handle"></div>
+                <div class="workout-sheet-header">
+                  <h3 class="workout-sheet-title">Start Workout</h3>
+                  <button class="btn-icon btn-icon--sm" id="btnCloseStartSheet" aria-label="Close">✕</button>
+                </div>
+                <p class="workout-sheet-subtitle">Choose a split or start with an empty workout</p>
+
+                <div class="workout-splits-options" id="workoutStartSheetOptions">
+                  <button class="workout-split-option" data-split="empty">
+                    <div class="workout-split-icon">➕</div>
+                    <div class="workout-split-text">
+                      <strong>Empty Workout</strong>
+                      <small>Start from scratch, add exercises as you go</small>
+                    </div>
+                  </button>
+
+                  <button class="workout-split-option" data-split="push">
+                    <div class="workout-split-icon">🏋️</div>
+                    <div class="workout-split-text">
+                      <strong>Push Day</strong>
+                      <small>Chest, Shoulders, Triceps (5 exercises)</small>
+                    </div>
+                  </button>
+
+                  <button class="workout-split-option" data-split="pull">
+                    <div class="workout-split-icon">🧗</div>
+                    <div class="workout-split-text">
+                      <strong>Pull Day</strong>
+                      <small>Back, Biceps, Forearms (6 exercises)</small>
+                    </div>
+                  </button>
+
+                  <button class="workout-split-option" data-split="leg">
+                    <div class="workout-split-icon">🦵</div>
+                    <div class="workout-split-text">
+                      <strong>Leg Day</strong>
+                      <small>Quads, Hamstrings, Calves (5 exercises)</small>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Full-Screen Active Workout Page -->
+            <div id="workoutActiveScreen" class="workout-active-screen" style="display: none;">
+              <!-- Top bar: back/minimize, live elapsed timer, live total volume, red Finish button -->
+              <header class="workout-active-topbar">
+                <button class="btn-icon btn-icon--sm" id="btnActiveBack" aria-label="Minimize or exit">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                  </svg>
+                </button>
+                <div class="workout-active-metrics">
+                  <div class="workout-active-timer" id="workoutActiveTimer">00:00</div>
+                  <div class="workout-active-volume" id="workoutActiveVolume">0 kg</div>
+                </div>
+                <button type="button" class="btn-icon btn-icon--sm" id="btnActivePlateCalc" onclick="WorkoutSmart.openPlateCalculator()" title="Plate Calculator" aria-label="Plate Calculator" style="min-width: 44px; min-height: 44px;">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <line x1="12" y1="3" x2="12" y2="7"></line>
+                    <line x1="12" y1="17" x2="12" y2="21"></line>
+                  </svg>
+                </button>
+                <button type="button" class="btn-icon btn-icon--sm" id="btnActivePreferences" onclick="WorkoutSmart.openPreferencesSheet()" title="Workout Preferences" aria-label="Workout Preferences" style="min-width: 44px; min-height: 44px;">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  </svg>
+                </button>
+                <button class="btn btn--danger btn--sm workout-finish-btn" id="btnActiveFinish">Finish</button>
+              </header>
+
+              <!-- Main scrollable exercise list -->
+              <div class="workout-active-body" id="workoutActiveBody">
+                <div class="workout-split-header-tag">
+                  <span id="workoutActiveSplitTitle">Active Workout</span>
+                </div>
+
+                <!-- Exercise Cards Container -->
+                <div id="workoutExerciseCardsList" class="workout-exercise-cards-list">
+                  <!-- Exercise cards rendered dynamically -->
+                </div>
+
+                <!-- Bottom action: Add Exercise -->
+                <div class="workout-active-footer">
+                  <button class="btn btn--secondary workout-btn-add-exercise" id="btnActiveAddExercise">
+                    + Add Exercise
+                  </button>
+                </div>
+              </div>
+
+              <!-- Compact floating rest timer bar -->
+              <div id="workoutRestTimerBar" class="workout-rest-bar" style="display: none;">
+                <div class="workout-rest-info">
+                  <span class="workout-rest-icon">⏱️</span>
+                  <div>
+                    <span class="workout-rest-label">Rest Timer</span>
+                    <span class="workout-rest-countdown" id="workoutRestCountdown">01:30</span>
+                  </div>
+                </div>
+                <div class="workout-rest-controls">
+                  <button class="workout-rest-btn" id="btnRestMinus15" aria-label="Minus 15 seconds">-15s</button>
+                  <button class="workout-rest-btn" id="btnRestPlus15" aria-label="Plus 15 seconds">+15s</button>
+                  <button class="workout-rest-btn workout-rest-btn--skip" id="btnRestSkip" aria-label="Skip rest">Skip</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Exercise Picker Modal -->
+            <div id="workoutExercisePickerModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="workoutPickerTitle" hidden>
+              <div class="workout-picker-sheet">
+                <div class="workout-sheet-header">
+                  <h3 class="workout-sheet-title" id="workoutPickerTitle">Add Exercise</h3>
+                  <button class="btn-icon btn-icon--sm" id="btnCloseExercisePicker" aria-label="Close">✕</button>
+                </div>
+
+                <!-- Search Input -->
+                <div class="workout-picker-search-wrap">
+                  <input
+                    type="search"
+                    class="input workout-picker-search"
+                    id="workoutExerciseSearch"
+                    placeholder="Search exercise..."
+                    autocomplete="off"
+                  />
+                </div>
+
+                <!-- Muscle Group Chips -->
+                <div class="workout-picker-chips" id="workoutPickerChips">
+                  <button class="workout-chip active" data-muscle="all">All</button>
+                  <button class="workout-chip" data-muscle="Chest">Chest</button>
+                  <button class="workout-chip" data-muscle="Back">Back</button>
+                  <button class="workout-chip" data-muscle="Shoulders">Shoulders</button>
+                  <button class="workout-chip" data-muscle="Biceps">Biceps</button>
+                  <button class="workout-chip" data-muscle="Triceps">Triceps</button>
+                  <button class="workout-chip" data-muscle="Legs">Legs</button>
+                  <button class="workout-chip" data-muscle="Core">Core</button>
+                </div>
+
+                <!-- Exercises List -->
+                <div class="workout-picker-list" id="workoutExercisePickerList">
+                  <!-- Populated dynamically -->
+                </div>
+
+                <!-- Custom Exercise Action -->
+                <div class="workout-picker-custom" id="workoutPickerCustomWrap" style="display: none;">
+                  <button class="btn btn--secondary" id="btnAddCustomExerciseBtn" style="width: 100%;">
+                    + Add "<span id="customExerciseSearchTerm"></span>" as custom
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Confirm Discard Modal -->
+            <div id="workoutDiscardModal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Discard workout" hidden>
+              <div class="modal" style="max-width: 360px;">
+                <div class="modal__header">
+                  <h3 class="modal__title">Discard workout?</h3>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.875rem; margin-bottom: 1.25rem;">
+                  You have entered workout data. Discarding will lose this progress.
+                </p>
+                <div style="display: flex; gap: 0.75rem;">
+                  <button class="btn btn--danger" id="btnConfirmDiscardWorkout" style="flex: 1; min-height: 44px;">Discard</button>
+                  <button class="btn btn--secondary" id="btnKeepWorkout" style="flex: 1; min-height: 44px;">Keep</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Confirm Finish Modal -->
+            <div id="workoutFinishConfirmModal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Finish workout" hidden>
+              <div class="modal" style="max-width: 360px;">
+                <div class="modal__header">
+                  <h3 class="modal__title">Finish workout?</h3>
+                </div>
+                <p id="workoutFinishConfirmMsg" style="color: var(--text-secondary); font-size: 0.875rem; margin-bottom: 1.25rem;">
+                  Are you sure you want to finish and save your workout?
+                </p>
+                <div style="display: flex; gap: 0.75rem;">
+                  <button class="btn btn--secondary" id="btnCancelFinish" style="flex: 1; min-height: 44px;">Cancel</button>
+                  <button class="btn btn--danger" id="btnProceedFinish" style="flex: 1; min-height: 44px;">Finish</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Workout Summary Modal -->
+            <div id="workoutSummaryModal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Workout Complete Summary" hidden>
+              <div class="workout-summary-container">
+                <div class="workout-summary-header">
+                  <div style="font-size: 2.25rem; margin-bottom: 0.25rem;">🎉</div>
+                  <h2 class="workout-summary-title">Workout Complete!</h2>
+                  <p class="workout-summary-subtitle" id="workoutSummaryDate"></p>
+                </div>
+
+                <!-- 4 Metrics Row -->
+                <div class="workout-summary-grid">
+                  <div class="workout-summary-stat">
+                    <span class="workout-summary-stat-label">Duration</span>
+                    <strong class="workout-summary-stat-val" id="workoutSummaryDuration">00:00</strong>
+                  </div>
+                  <div class="workout-summary-stat">
+                    <span class="workout-summary-stat-label">Total Volume</span>
+                    <strong class="workout-summary-stat-val" id="workoutSummaryVolume">0 kg</strong>
+                  </div>
+                  <div class="workout-summary-stat">
+                    <span class="workout-summary-stat-label">Sets Done</span>
+                    <strong class="workout-summary-stat-val" id="workoutSummarySets">0</strong>
+                  </div>
+                  <div class="workout-summary-stat">
+                    <span class="workout-summary-stat-label">Est. Calories</span>
+                    <strong class="workout-summary-stat-val" id="workoutSummaryCalories">0 kcal</strong>
+                  </div>
+                  <div class="workout-summary-stat" id="workoutSummaryPrsBox" style="display: none;">
+                    <span class="workout-summary-stat-label">New PRs</span>
+                    <strong class="workout-summary-stat-val" id="workoutSummaryPrsCount" style="color: #f59e0b;">0</strong>
+                  </div>
+                </div>
+
+                <!-- Exercises Completed List with PR Badges -->
+                <div class="workout-summary-exercises">
+                  <h4 style="font-size: 0.875rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem;">
+                    Completed Exercises
+                  </h4>
+                  <div id="workoutSummaryExercisesList" style="display: flex; flex-direction: column; gap: 8px;">
+                    <!-- Dynamically generated -->
+                  </div>
+                </div>
+
+                <!-- Done Button -->
+                <div style="margin-top: 1.25rem;">
+                  <button class="btn btn--danger workout-summary-done-btn" id="btnSummaryDone" style="width: 100%; padding: 0.875rem; font-weight: 700; font-size: 1rem;">
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Workout In-Progress Choice Modal -->
+            <div id="workoutInProgressChoiceModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="workoutInProgressTitle" hidden>
+              <div class="modal" style="max-width: 360px;">
+                <div class="modal__header">
+                  <h3 class="modal__title" id="workoutInProgressTitle">Workout in progress</h3>
+                </div>
+                <p id="workoutInProgressMsg" style="color: var(--text-secondary); font-size: 0.875rem; margin-bottom: 1.25rem;">
+                  Resume current workout or start new?
+                </p>
+                <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+                  <button type="button" class="btn btn--primary" id="btnChoiceResumeWorkout" style="width: 100%; min-height: 44px;">Resume current workout</button>
+                  <button type="button" class="btn btn--danger" id="btnChoiceStartNewWorkout" style="width: 100%; min-height: 44px;">Start new</button>
+                  <button type="button" class="btn btn--ghost" id="btnChoiceCancelWorkout" style="width: 100%; min-height: 44px;">Cancel</button>
+                </div>
+              </div>
+            </div>
 
           <!-- ===== SLEEP TRACKER MODULE VIEWS ===== -->
           <section id="view-sleep-dashboard" class="view" data-module="sleep">
@@ -4525,6 +5450,7 @@
         </div>
       </div>
 
+      <script defer src="js/workoutSmart.js"></script>
       <script defer src="js/app.js?v=4"></script>
 
       <!-- Sidebar ko haath se left swipe karne par automatic band karne ka code -->

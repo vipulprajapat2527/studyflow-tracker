@@ -2109,12 +2109,2225 @@ document.getElementById("addExpenseBtn")?.addEventListener("click", () => {
 });
 
 // --- WORKOUT TRACKER ---
-let premiumWorkoutData =
-  JSON.parse(localStorage.getItem("lifeflow_premium_workouts")) || [];
-let workoutBodyMetrics = JSON.parse(
-  localStorage.getItem("lifeflow_workout_metrics"),
-) || { currentWeight: null, goalWeight: null };
+let workoutToastShownKeys = new Set();
+function showWorkoutToastFallback(msg) {
+  if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.showSmartToast === "function") {
+    WorkoutSmart.showSmartToast(msg, 2800);
+    return;
+  }
+  if (!document.body) return;
+  const existing = document.querySelector(".workout-smart-generic-toast");
+  if (existing) existing.remove();
+  const el = document.createElement("div");
+  el.className = "workout-smart-generic-toast show";
+  el.style.cssText = "position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#131a2a;border:1px solid #1e293b;color:#f8fafc;padding:10px 18px;border-radius:9999px;font-size:0.875rem;font-weight:600;z-index:1000022;";
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2800);
+}
 
+function workoutSafeGetJSON(key, defaultVal) {
+  if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.safeGetJSON === "function") {
+    return WorkoutSmart.safeGetJSON(key, defaultVal);
+  }
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null || raw === undefined || raw === "") return defaultVal;
+    return JSON.parse(raw);
+  } catch (e) {
+    if (!workoutToastShownKeys.has(key)) {
+      workoutToastShownKeys.add(key);
+      showWorkoutToastFallback("⚠️ Corrupted workout data detected; using safe defaults.");
+    }
+    return defaultVal;
+  }
+}
+
+function workoutSafeSetJSON(key, val) {
+  if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.safeSetJSON === "function") {
+    return WorkoutSmart.safeSetJSON(key, val);
+  }
+  try {
+    localStorage.setItem(key, typeof val === "string" ? val : JSON.stringify(val));
+    return true;
+  } catch (e) {
+    showWorkoutToastFallback("⚠️ Storage full: unable to save workout data.");
+    return false;
+  }
+}
+
+function workoutSafeRemove(key) {
+  try {
+    localStorage.removeItem(key);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// Asia/Kolkata deterministic date helpers (UTC+05:30, no DST)
+const WORKOUT_IST_OFFSET_MS = 5.5 * 3600 * 1000;
+function getWorkoutISTParts(dateInput = Date.now()) {
+  if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.getISTParts === "function") {
+    return WorkoutSmart.getISTParts(dateInput);
+  }
+  let ms = typeof dateInput === "number" ? dateInput : Date.now();
+  if (dateInput instanceof Date) ms = dateInput.getTime();
+  else if (typeof dateInput === "string") {
+    const parsed = parseWorkoutDateSafely(dateInput);
+    ms = parsed ? parsed.getTime() : Date.now();
+  }
+  if (isNaN(ms)) ms = Date.now();
+  const d = new Date(ms + WORKOUT_IST_OFFSET_MS);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  const weekdayIdx = (d.getUTCDay() + 6) % 7;
+  return {
+    year,
+    month,
+    day,
+    weekdayIdx,
+    ymd: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    ms
+  };
+}
+
+function getWorkoutISTYMD(dateInput = Date.now()) {
+  return getWorkoutISTParts(dateInput).ymd;
+}
+
+function getWorkoutTimestampSafe(w) {
+  if (!w) return 0;
+  if (w.isoDate) {
+    const t = new Date(w.isoDate).getTime();
+    if (!isNaN(t)) return t;
+  }
+  if (w.id && typeof w.id === "number" && w.id > 1500000000000) {
+    return w.id;
+  }
+  if (w.date) {
+    const parsed = parseWorkoutDateSafely(w.date);
+    if (parsed && !isNaN(parsed.getTime())) return parsed.getTime();
+  }
+  return typeof w.id === "number" && !isNaN(w.id) ? w.id : 0;
+}
+
+// Weight unit conversion helpers (data is ALWAYS stored in kg internally)
+function getWorkoutWeightUnit() {
+  return typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.getWeightUnit === "function"
+    ? WorkoutSmart.getWeightUnit()
+    : "kg";
+}
+
+function formatWorkoutWeightVal(kgVal) {
+  const num = Math.max(0, parseFloat(kgVal) || 0);
+  if (getWorkoutWeightUnit() === "lb") {
+    return Math.round(num * 2.20462 * 10) / 10;
+  }
+  return Math.round(num * 10) / 10;
+}
+
+function formatWorkoutVolumeVal(kgVol) {
+  const num = Math.max(0, parseFloat(kgVol) || 0);
+  if (getWorkoutWeightUnit() === "lb") {
+    return Math.round(num * 2.20462);
+  }
+  return Math.round(num);
+}
+
+function inputToWorkoutKg(inputVal) {
+  const num = parseFloat(inputVal);
+  if (isNaN(num) || num < 0) return 0;
+  if (getWorkoutWeightUnit() === "lb") {
+    return Math.round((num / 2.20462) * 100) / 100;
+  }
+  return Math.round(num * 100) / 100;
+}
+
+// Derived data cache (recomputed only when workouts change or IST day rolls over)
+let workoutDataRevision = 0;
+let workoutLibraryRevision = 0;
+let lastWorkoutRenderedDayKey = getWorkoutISTYMD(Date.now());
+let workoutDerivedCache = {
+  revision: -1,
+  dayKey: "",
+  sortedWorkouts: null,
+  lastExerciseStats: null,
+  prsMap: null,
+  dashboardMetrics: null,
+  statsSummary: null,
+  weeklyVolume: null,
+  calorieChart7d: null,
+  muscleSplit: {},
+  exerciseNames: null,
+  libraryRev: -1,
+  combinedLibrary: null
+};
+let workoutAnalyticsDirty = { stats: true, history: true, body: true };
+
+function bumpWorkoutRevision() {
+  workoutDataRevision++;
+  workoutDerivedCache.revision = -1;
+  workoutDerivedCache.sortedWorkouts = null;
+  workoutDerivedCache.lastExerciseStats = null;
+  workoutDerivedCache.prsMap = null;
+  workoutDerivedCache.dashboardMetrics = null;
+  workoutDerivedCache.statsSummary = null;
+  workoutDerivedCache.weeklyVolume = null;
+  workoutDerivedCache.calorieChart7d = null;
+  workoutDerivedCache.muscleSplit = {};
+  workoutAnalyticsDirty = { stats: true, history: true, body: true };
+  if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.invalidateCaches === "function") {
+    WorkoutSmart.invalidateCaches();
+  }
+}
+window.getWorkoutDataRevision = () => workoutDataRevision;
+
+function ensureWorkoutCacheFresh(todayKey) {
+  if (workoutDerivedCache.revision !== workoutDataRevision || workoutDerivedCache.dayKey !== todayKey) {
+    workoutDerivedCache.revision = workoutDataRevision;
+    workoutDerivedCache.dayKey = todayKey;
+    workoutDerivedCache.sortedWorkouts = null;
+    workoutDerivedCache.lastExerciseStats = null;
+    workoutDerivedCache.prsMap = null;
+    workoutDerivedCache.dashboardMetrics = null;
+    workoutDerivedCache.statsSummary = null;
+    workoutDerivedCache.weeklyVolume = null;
+    workoutDerivedCache.calorieChart7d = null;
+    workoutDerivedCache.muscleSplit = {};
+  }
+}
+
+function getCachedSortedWorkouts() {
+  const todayKey = getWorkoutISTYMD(Date.now());
+  ensureWorkoutCacheFresh(todayKey);
+  if (workoutDerivedCache.sortedWorkouts) return workoutDerivedCache.sortedWorkouts;
+  const sorted = [...premiumWorkoutData].sort((a, b) => getWorkoutTimestampSafe(b) - getWorkoutTimestampSafe(a));
+  workoutDerivedCache.sortedWorkouts = sorted;
+  return sorted;
+}
+
+function getCachedWorkoutPRs() {
+  const todayKey = getWorkoutISTYMD(Date.now());
+  ensureWorkoutCacheFresh(todayKey);
+  if (workoutDerivedCache.prsMap) return workoutDerivedCache.prsMap;
+  const prs = workoutSafeGetJSON("workout_prs", {}) || {};
+  workoutDerivedCache.prsMap = prs && typeof prs === "object" && !Array.isArray(prs) ? prs : {};
+  return workoutDerivedCache.prsMap;
+}
+
+function getCachedLastExerciseSetsMap() {
+  const todayKey = getWorkoutISTYMD(Date.now());
+  ensureWorkoutCacheFresh(todayKey);
+  if (workoutDerivedCache.lastExerciseStats) return workoutDerivedCache.lastExerciseStats;
+  const map = new Map();
+  const sorted = getCachedSortedWorkouts();
+  for (let i = 0; i < sorted.length; i++) {
+    const w = sorted[i];
+    if (w.exercises && Array.isArray(w.exercises)) {
+      for (let j = 0; j < w.exercises.length; j++) {
+        const e = w.exercises[j];
+        const key = (e && e.name ? e.name : "").toLowerCase();
+        if (!key || map.has(key)) continue;
+        const completed = (e.sets || []).filter((s) => s && s.done !== false && (parseFloat(s.weight) > 0 || parseInt(s.reps, 10) > 0));
+        if (completed.length > 0) {
+          map.set(key, completed);
+        }
+      }
+    } else if (w.name) {
+      const key = w.name.toLowerCase();
+      if (!map.has(key) && (w.weight > 0 || w.reps > 0)) {
+        map.set(key, [{ weight: parseFloat(w.weight) || 0, reps: parseInt(w.reps, 10) || 0 }]);
+      }
+    }
+  }
+  workoutDerivedCache.lastExerciseStats = map;
+  return map;
+}
+
+let premiumWorkoutData = (() => {
+  const raw = workoutSafeGetJSON("lifeflow_premium_workouts", []);
+  return Array.isArray(raw) ? raw : [];
+})();
+let workoutBodyMetrics = (() => {
+  const raw = workoutSafeGetJSON("lifeflow_workout_metrics", null);
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw
+    : { currentWeight: 59, goalWeight: 75 };
+})();
+if (workoutBodyMetrics.currentWeight === null || isNaN(workoutBodyMetrics.currentWeight) || workoutBodyMetrics.currentWeight <= 0) {
+  workoutBodyMetrics.currentWeight = 59;
+}
+if (workoutBodyMetrics.goalWeight === null || isNaN(workoutBodyMetrics.goalWeight) || workoutBodyMetrics.goalWeight <= 0) {
+  workoutBodyMetrics.goalWeight = 75;
+}
+
+// Helpers for body weight logs and measurements (scoped to workout_ prefix)
+function getBodyWeightLog() {
+  let log = workoutSafeGetJSON("workout_body_weight_log", null);
+  if (!Array.isArray(log) || log.length === 0) {
+    const pastMs = Date.now() - 14 * 86400000;
+    log = [
+      {
+        id: "bw_init",
+        date: getWorkoutISTYMD(pastMs),
+        isoDate: getWorkoutISTYMD(pastMs),
+        weight: workoutBodyMetrics.currentWeight || 59,
+        timestamp: pastMs
+      },
+      {
+        id: "bw_today",
+        date: getWorkoutISTYMD(Date.now()),
+        isoDate: getWorkoutISTYMD(Date.now()),
+        weight: workoutBodyMetrics.currentWeight || 59,
+        timestamp: Date.now()
+      }
+    ];
+    workoutSafeSetJSON("workout_body_weight_log", log);
+  }
+  return log;
+}
+
+function saveBodyWeightLog(log) {
+  workoutSafeSetJSON("workout_body_weight_log", log);
+}
+
+function getBodyMeasurements() {
+  const list = workoutSafeGetJSON("workout_body_measurements", []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveBodyMeasurements(measurements) {
+  workoutSafeSetJSON("workout_body_measurements", measurements);
+}
+
+// 116 Common Exercises categorized by Muscle Group and Equipment (At least 100 exercises)
+const WORKOUT_EXERCISES_DATABASE = [
+  // Chest (17)
+  { name: "Barbell Bench Press", muscle: "Chest", equipment: "Barbell" },
+  { name: "Incline Barbell Bench Press", muscle: "Chest", equipment: "Barbell" },
+  { name: "Decline Bench Press", muscle: "Chest", equipment: "Barbell" },
+  { name: "Dumbbell Bench Press", muscle: "Chest", equipment: "Dumbbell" },
+  { name: "Incline Dumbbell Press", muscle: "Chest", equipment: "Dumbbell" },
+  { name: "Decline Dumbbell Press", muscle: "Chest", equipment: "Dumbbell" },
+  { name: "Chest Fly (Dumbbell)", muscle: "Chest", equipment: "Dumbbell" },
+  { name: "Incline Dumbbell Fly", muscle: "Chest", equipment: "Dumbbell" },
+  { name: "Cable Crossover", muscle: "Chest", equipment: "Cable" },
+  { name: "Low-to-High Cable Fly", muscle: "Chest", equipment: "Cable" },
+  { name: "High-to-Low Cable Fly", muscle: "Chest", equipment: "Cable" },
+  { name: "Push-ups", muscle: "Chest", equipment: "Bodyweight" },
+  { name: "Decline Push-ups", muscle: "Chest", equipment: "Bodyweight" },
+  { name: "Chest Dips", muscle: "Chest", equipment: "Bodyweight" },
+  { name: "Machine Chest Press", muscle: "Chest", equipment: "Machine" },
+  { name: "Pec Deck Fly", muscle: "Chest", equipment: "Machine" },
+  { name: "Incline Machine Chest Press", muscle: "Chest", equipment: "Machine" },
+
+  // Back (19)
+  { name: "Deadlift", muscle: "Back", equipment: "Barbell" },
+  { name: "Barbell Bent-Over Row", muscle: "Back", equipment: "Barbell" },
+  { name: "Pendlay Row", muscle: "Back", equipment: "Barbell" },
+  { name: "T-Bar Row", muscle: "Back", equipment: "Barbell" },
+  { name: "Barbell Shrugs", muscle: "Back", equipment: "Barbell" },
+  { name: "One-Arm Dumbbell Row", muscle: "Back", equipment: "Dumbbell" },
+  { name: "Dumbbell Pullover", muscle: "Back", equipment: "Dumbbell" },
+  { name: "Incline Dumbbell Row", muscle: "Back", equipment: "Dumbbell" },
+  { name: "Lat Pulldown", muscle: "Back", equipment: "Machine" },
+  { name: "Seated Cable Row", muscle: "Back", equipment: "Cable" },
+  { name: "Face Pull", muscle: "Back", equipment: "Cable" },
+  { name: "Straight-Arm Cable Pulldown", muscle: "Back", equipment: "Cable" },
+  { name: "Pull-ups", muscle: "Back", equipment: "Bodyweight" },
+  { name: "Chin-ups", muscle: "Back", equipment: "Bodyweight" },
+  { name: "Inverted Row", muscle: "Back", equipment: "Bodyweight" },
+  { name: "Hyperextensions", muscle: "Back", equipment: "Bodyweight" },
+  { name: "Machine Lat Pulldown", muscle: "Back", equipment: "Machine" },
+  { name: "Seated Row Machine", muscle: "Back", equipment: "Machine" },
+  { name: "Assisted Pull-up Machine", muscle: "Back", equipment: "Machine" },
+
+  // Shoulders (18)
+  { name: "Overhead Press (Barbell)", muscle: "Shoulders", equipment: "Barbell" },
+  { name: "Push Press", muscle: "Shoulders", equipment: "Barbell" },
+  { name: "Barbell Upright Row", muscle: "Shoulders", equipment: "Barbell" },
+  { name: "Behind-the-Neck Press", muscle: "Shoulders", equipment: "Barbell" },
+  { name: "Dumbbell Shoulder Press", muscle: "Shoulders", equipment: "Dumbbell" },
+  { name: "Arnold Press", muscle: "Shoulders", equipment: "Dumbbell" },
+  { name: "Dumbbell Lateral Raise", muscle: "Shoulders", equipment: "Dumbbell" },
+  { name: "Front Dumbbell Raise", muscle: "Shoulders", equipment: "Dumbbell" },
+  { name: "Rear Delt Dumbbell Fly", muscle: "Shoulders", equipment: "Dumbbell" },
+  { name: "Dumbbell Shrugs", muscle: "Shoulders", equipment: "Dumbbell" },
+  { name: "Cable Lateral Raise", muscle: "Shoulders", equipment: "Cable" },
+  { name: "Cable Front Raise", muscle: "Shoulders", equipment: "Cable" },
+  { name: "Cable Face Pull", muscle: "Shoulders", equipment: "Cable" },
+  { name: "Reverse Pec Deck", muscle: "Shoulders", equipment: "Machine" },
+  { name: "Machine Shoulder Press", muscle: "Shoulders", equipment: "Machine" },
+  { name: "Machine Lateral Raise", muscle: "Shoulders", equipment: "Machine" },
+  { name: "Pike Push-ups", muscle: "Shoulders", equipment: "Bodyweight" },
+  { name: "Handstand Push-ups", muscle: "Shoulders", equipment: "Bodyweight" },
+
+  // Biceps (14)
+  { name: "Barbell Bicep Curl", muscle: "Biceps", equipment: "Barbell" },
+  { name: "EZ-Bar Curl", muscle: "Biceps", equipment: "Barbell" },
+  { name: "EZ-Bar Preacher Curl", muscle: "Biceps", equipment: "Barbell" },
+  { name: "Dumbbell Bicep Curl", muscle: "Biceps", equipment: "Dumbbell" },
+  { name: "Hammer Curl", muscle: "Biceps", equipment: "Dumbbell" },
+  { name: "Incline Dumbbell Curl", muscle: "Biceps", equipment: "Dumbbell" },
+  { name: "Concentration Curl", muscle: "Biceps", equipment: "Dumbbell" },
+  { name: "Spider Curl", muscle: "Biceps", equipment: "Dumbbell" },
+  { name: "Preacher Curl", muscle: "Biceps", equipment: "Dumbbell" },
+  { name: "Cable Bicep Curl", muscle: "Biceps", equipment: "Cable" },
+  { name: "Cable Hammer Curl", muscle: "Biceps", equipment: "Cable" },
+  { name: "High Cable Curl", muscle: "Biceps", equipment: "Cable" },
+  { name: "Machine Bicep Curl", muscle: "Biceps", equipment: "Machine" },
+  { name: "Chin-ups (Close Grip)", muscle: "Biceps", equipment: "Bodyweight" },
+
+  // Triceps (13)
+  { name: "Close-Grip Bench Press", muscle: "Triceps", equipment: "Barbell" },
+  { name: "Skull Crushers", muscle: "Triceps", equipment: "Barbell" },
+  { name: "JM Press", muscle: "Triceps", equipment: "Barbell" },
+  { name: "Overhead Triceps Extension", muscle: "Triceps", equipment: "Dumbbell" },
+  { name: "Dumbbell Triceps Kickback", muscle: "Triceps", equipment: "Dumbbell" },
+  { name: "Triceps Rope Pushdown", muscle: "Triceps", equipment: "Cable" },
+  { name: "Triceps Bar Pushdown", muscle: "Triceps", equipment: "Cable" },
+  { name: "Overhead Cable Triceps Extension", muscle: "Triceps", equipment: "Cable" },
+  { name: "Cable Triceps Kickback", muscle: "Triceps", equipment: "Cable" },
+  { name: "Machine Triceps Dip", muscle: "Triceps", equipment: "Machine" },
+  { name: "Triceps Dips", muscle: "Triceps", equipment: "Bodyweight" },
+  { name: "Diamond Push-ups", muscle: "Triceps", equipment: "Bodyweight" },
+  { name: "Bench Dips", muscle: "Triceps", equipment: "Bodyweight" },
+
+  // Legs (22)
+  { name: "Barbell Back Squat", muscle: "Legs", equipment: "Barbell" },
+  { name: "Front Squat", muscle: "Legs", equipment: "Barbell" },
+  { name: "Romanian Deadlift (RDL)", muscle: "Legs", equipment: "Barbell" },
+  { name: "Hip Thrust", muscle: "Legs", equipment: "Barbell" },
+  { name: "Good Mornings", muscle: "Legs", equipment: "Barbell" },
+  { name: "Goblet Squat", muscle: "Legs", equipment: "Dumbbell" },
+  { name: "Bulgarian Split Squat", muscle: "Legs", equipment: "Dumbbell" },
+  { name: "Dumbbell Romanian Deadlift", muscle: "Legs", equipment: "Dumbbell" },
+  { name: "Walking Lunges", muscle: "Legs", equipment: "Dumbbell" },
+  { name: "Dumbbell Step-ups", muscle: "Legs", equipment: "Dumbbell" },
+  { name: "Leg Press", muscle: "Legs", equipment: "Machine" },
+  { name: "Hack Squat", muscle: "Legs", equipment: "Machine" },
+  { name: "Leg Extension", muscle: "Legs", equipment: "Machine" },
+  { name: "Lying Leg Curl", muscle: "Legs", equipment: "Machine" },
+  { name: "Seated Leg Curl", muscle: "Legs", equipment: "Machine" },
+  { name: "Standing Calf Raise", muscle: "Legs", equipment: "Machine" },
+  { name: "Seated Calf Raise", muscle: "Legs", equipment: "Machine" },
+  { name: "Cable Pull-Through", muscle: "Legs", equipment: "Cable" },
+  { name: "Cable Glute Kickback", muscle: "Legs", equipment: "Cable" },
+  { name: "Bodyweight Squats", muscle: "Legs", equipment: "Bodyweight" },
+  { name: "Jump Squats", muscle: "Legs", equipment: "Bodyweight" },
+  { name: "Calf Raises (Bodyweight)", muscle: "Legs", equipment: "Bodyweight" },
+
+  // Core (13)
+  { name: "Plank", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Side Plank", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Hanging Leg Raise", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Hanging Knee Raise", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Captain's Chair Leg Raise", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Russian Twist", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Decline Crunch", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Bicycle Crunches", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Ab Rollout", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Hollow Body Hold", muscle: "Core", equipment: "Bodyweight" },
+  { name: "Cable Crunch", muscle: "Core", equipment: "Cable" },
+  { name: "Cable Woodchopper", muscle: "Core", equipment: "Cable" },
+  { name: "Cable Twist", muscle: "Core", equipment: "Cable" }
+];
+
+const WORKOUT_DB_MAP = new Map(
+  WORKOUT_EXERCISES_DATABASE.map((ex) => [ex.name.toLowerCase(), ex])
+);
+
+// Saved Split Templates (legacy compatibility)
+const WORKOUT_SPLITS = {
+  push: {
+    name: "Push Day",
+    exercises: [
+      "Barbell Bench Press",
+      "Overhead Press (Barbell)",
+      "Incline Dumbbell Press",
+      "Dumbbell Lateral Raise",
+      "Triceps Rope Pushdown"
+    ]
+  },
+  pull: {
+    name: "Pull Day",
+    exercises: [
+      "Deadlift",
+      "Lat Pulldown",
+      "Barbell Bent-Over Row",
+      "Face Pull",
+      "Barbell Bicep Curl",
+      "Hammer Curl"
+    ]
+  },
+  leg: {
+    name: "Leg Day",
+    exercises: [
+      "Barbell Back Squat",
+      "Romanian Deadlift (RDL)",
+      "Leg Press",
+      "Leg Extension",
+      "Standing Calf Raise"
+    ]
+  }
+};
+
+// Pre-made Routine Templates (PPL, Upper/Lower, Full Body, Bro Split)
+const WORKOUT_TEMPLATES = [
+  {
+    id: "template_ppl_push",
+    name: "Push Day",
+    category: "Push/Pull/Legs",
+    muscleGroups: "Chest, Shoulders, Triceps",
+    days: ["Mon", "Thu"],
+    exercises: [
+      { name: "Barbell Bench Press", muscle: "Chest", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Incline Dumbbell Press", muscle: "Chest", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+      { name: "Overhead Press (Barbell)", muscle: "Shoulders", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Dumbbell Lateral Raise", muscle: "Shoulders", equipment: "Dumbbell", targetSets: 3, targetReps: 12 },
+      { name: "Triceps Rope Pushdown", muscle: "Triceps", equipment: "Cable", targetSets: 3, targetReps: 12 }
+    ]
+  },
+  {
+    id: "template_ppl_pull",
+    name: "Pull Day",
+    category: "Push/Pull/Legs",
+    muscleGroups: "Back, Biceps",
+    days: ["Tue", "Fri"],
+    exercises: [
+      { name: "Deadlift", muscle: "Back", equipment: "Barbell", targetSets: 3, targetReps: 8 },
+      { name: "Lat Pulldown", muscle: "Back", equipment: "Machine", targetSets: 3, targetReps: 10 },
+      { name: "Barbell Bent-Over Row", muscle: "Back", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Face Pull", muscle: "Back", equipment: "Cable", targetSets: 3, targetReps: 15 },
+      { name: "Barbell Bicep Curl", muscle: "Biceps", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Hammer Curl", muscle: "Biceps", equipment: "Dumbbell", targetSets: 3, targetReps: 12 }
+    ]
+  },
+  {
+    id: "template_ppl_legs",
+    name: "Leg Day",
+    category: "Push/Pull/Legs",
+    muscleGroups: "Legs, Core",
+    days: ["Wed", "Sat"],
+    exercises: [
+      { name: "Barbell Back Squat", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 8 },
+      { name: "Romanian Deadlift (RDL)", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Leg Press", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 12 },
+      { name: "Lying Leg Curl", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 12 },
+      { name: "Standing Calf Raise", muscle: "Legs", equipment: "Machine", targetSets: 4, targetReps: 15 }
+    ]
+  },
+  {
+    id: "template_ul_upper",
+    name: "Upper Body",
+    category: "Upper/Lower",
+    muscleGroups: "Chest, Back, Shoulders, Arms",
+    days: ["Mon", "Thu"],
+    exercises: [
+      { name: "Barbell Bench Press", muscle: "Chest", equipment: "Barbell", targetSets: 4, targetReps: 8 },
+      { name: "Barbell Bent-Over Row", muscle: "Back", equipment: "Barbell", targetSets: 4, targetReps: 8 },
+      { name: "Dumbbell Shoulder Press", muscle: "Shoulders", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+      { name: "Lat Pulldown", muscle: "Back", equipment: "Machine", targetSets: 3, targetReps: 10 },
+      { name: "Skull Crushers", muscle: "Triceps", equipment: "Barbell", targetSets: 3, targetReps: 12 },
+      { name: "Dumbbell Bicep Curl", muscle: "Biceps", equipment: "Dumbbell", targetSets: 3, targetReps: 12 }
+    ]
+  },
+  {
+    id: "template_ul_lower",
+    name: "Lower Body",
+    category: "Upper/Lower",
+    muscleGroups: "Legs, Core",
+    days: ["Tue", "Fri"],
+    exercises: [
+      { name: "Barbell Back Squat", muscle: "Legs", equipment: "Barbell", targetSets: 4, targetReps: 8 },
+      { name: "Romanian Deadlift (RDL)", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Bulgarian Split Squat", muscle: "Legs", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+      { name: "Leg Extension", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 12 },
+      { name: "Standing Calf Raise", muscle: "Legs", equipment: "Machine", targetSets: 4, targetReps: 15 },
+      { name: "Hanging Leg Raise", muscle: "Core", equipment: "Bodyweight", targetSets: 3, targetReps: 12 }
+    ]
+  },
+  {
+    id: "template_full_body",
+    name: "Full Body Workout",
+    category: "Full Body",
+    muscleGroups: "Full Body",
+    days: ["Mon", "Wed", "Fri"],
+    exercises: [
+      { name: "Barbell Back Squat", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 8 },
+      { name: "Barbell Bench Press", muscle: "Chest", equipment: "Barbell", targetSets: 3, targetReps: 8 },
+      { name: "Lat Pulldown", muscle: "Back", equipment: "Machine", targetSets: 3, targetReps: 10 },
+      { name: "Overhead Press (Barbell)", muscle: "Shoulders", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Romanian Deadlift (RDL)", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Plank", muscle: "Core", equipment: "Bodyweight", targetSets: 3, targetReps: 60 }
+    ]
+  },
+  {
+    id: "template_bro_chest",
+    name: "Chest Day (Bro Split)",
+    category: "Bro Split",
+    muscleGroups: "Chest",
+    days: ["Mon"],
+    exercises: [
+      { name: "Barbell Bench Press", muscle: "Chest", equipment: "Barbell", targetSets: 4, targetReps: 8 },
+      { name: "Incline Dumbbell Press", muscle: "Chest", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+      { name: "Chest Dips", muscle: "Chest", equipment: "Bodyweight", targetSets: 3, targetReps: 10 },
+      { name: "Cable Crossover", muscle: "Chest", equipment: "Cable", targetSets: 3, targetReps: 12 },
+      { name: "Push-ups", muscle: "Chest", equipment: "Bodyweight", targetSets: 3, targetReps: 15 }
+    ]
+  },
+  {
+    id: "template_bro_back",
+    name: "Back Day (Bro Split)",
+    category: "Bro Split",
+    muscleGroups: "Back",
+    days: ["Tue"],
+    exercises: [
+      { name: "Deadlift", muscle: "Back", equipment: "Barbell", targetSets: 4, targetReps: 6 },
+      { name: "Pull-ups", muscle: "Back", equipment: "Bodyweight", targetSets: 3, targetReps: 8 },
+      { name: "Barbell Bent-Over Row", muscle: "Back", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Lat Pulldown", muscle: "Back", equipment: "Machine", targetSets: 3, targetReps: 10 },
+      { name: "Seated Cable Row", muscle: "Back", equipment: "Cable", targetSets: 3, targetReps: 12 }
+    ]
+  },
+  {
+    id: "template_bro_shoulders",
+    name: "Shoulder Day (Bro Split)",
+    category: "Bro Split",
+    muscleGroups: "Shoulders",
+    days: ["Wed"],
+    exercises: [
+      { name: "Overhead Press (Barbell)", muscle: "Shoulders", equipment: "Barbell", targetSets: 4, targetReps: 8 },
+      { name: "Dumbbell Shoulder Press", muscle: "Shoulders", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+      { name: "Dumbbell Lateral Raise", muscle: "Shoulders", equipment: "Dumbbell", targetSets: 4, targetReps: 12 },
+      { name: "Reverse Pec Deck", muscle: "Shoulders", equipment: "Machine", targetSets: 3, targetReps: 15 },
+      { name: "Dumbbell Shrugs", muscle: "Shoulders", equipment: "Dumbbell", targetSets: 3, targetReps: 12 }
+    ]
+  },
+  {
+    id: "template_bro_legs",
+    name: "Leg Day (Bro Split)",
+    category: "Bro Split",
+    muscleGroups: "Legs",
+    days: ["Thu"],
+    exercises: [
+      { name: "Barbell Back Squat", muscle: "Legs", equipment: "Barbell", targetSets: 4, targetReps: 8 },
+      { name: "Leg Press", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 10 },
+      { name: "Romanian Deadlift (RDL)", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Leg Extension", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 12 },
+      { name: "Standing Calf Raise", muscle: "Legs", equipment: "Machine", targetSets: 4, targetReps: 15 }
+    ]
+  },
+  {
+    id: "template_bro_arms",
+    name: "Arm Day (Bro Split)",
+    category: "Bro Split",
+    muscleGroups: "Biceps, Triceps",
+    days: ["Fri"],
+    exercises: [
+      { name: "Close-Grip Bench Press", muscle: "Triceps", equipment: "Barbell", targetSets: 3, targetReps: 8 },
+      { name: "Barbell Bicep Curl", muscle: "Biceps", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Skull Crushers", muscle: "Triceps", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+      { name: "Hammer Curl", muscle: "Biceps", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+      { name: "Triceps Rope Pushdown", muscle: "Triceps", equipment: "Cable", targetSets: 3, targetReps: 12 },
+      { name: "Preacher Curl", muscle: "Biceps", equipment: "Dumbbell", targetSets: 3, targetReps: 12 }
+    ]
+  }
+];
+
+// Helper: Escape HTML string safely
+function escapeHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+// Custom Exercises Store (workout_custom_exercises)
+function getCustomExercises() {
+  const list = workoutSafeGetJSON("workout_custom_exercises", []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveCustomExercises(list) {
+  workoutSafeSetJSON("workout_custom_exercises", list);
+  workoutLibraryRevision++;
+}
+
+// Workout Favorites Store (workout_favorites)
+function getWorkoutFavorites() {
+  const favs = workoutSafeGetJSON("workout_favorites", []);
+  return Array.isArray(favs) ? favs : [];
+}
+
+function saveWorkoutFavorites(favs) {
+  workoutSafeSetJSON("workout_favorites", favs);
+  workoutLibraryRevision++;
+}
+
+function toggleExerciseFavorite(name) {
+  const favs = getWorkoutFavorites();
+  const idx = favs.indexOf(name);
+  if (idx >= 0) {
+    favs.splice(idx, 1);
+  } else {
+    favs.push(name);
+  }
+  saveWorkoutFavorites(favs);
+}
+
+// Shared Combined Exercise Library (Built-in + Custom, sorted with favorites first, cached)
+function getCombinedExerciseLibrary() {
+  if (workoutDerivedCache.libraryRev === workoutLibraryRevision && workoutDerivedCache.combinedLibrary) {
+    return workoutDerivedCache.combinedLibrary;
+  }
+  const customList = getCustomExercises();
+  const map = new Map();
+
+  // Add built-ins
+  WORKOUT_EXERCISES_DATABASE.forEach((ex) => {
+    map.set(ex.name.toLowerCase(), { ...ex, isCustom: false });
+  });
+
+  // Add custom
+  customList.forEach((c) => {
+    map.set(c.name.toLowerCase(), { ...c, isCustom: true });
+  });
+
+  const list = Array.from(map.values());
+  const favSet = new Set(getWorkoutFavorites());
+
+  list.sort((a, b) => {
+    const aFav = favSet.has(a.name) ? 1 : 0;
+    const bFav = favSet.has(b.name) ? 1 : 0;
+    if (aFav !== bFav) return bFav - aFav;
+    const aCust = a.isCustom ? 1 : 0;
+    const bCust = b.isCustom ? 1 : 0;
+    if (aCust !== bCust) return bCust - aCust;
+    return a.name.localeCompare(b.name);
+  });
+
+  workoutDerivedCache.libraryRev = workoutLibraryRevision;
+  workoutDerivedCache.combinedLibrary = list;
+  return list;
+}
+
+function getExerciseFromLibrary(name) {
+  const lib = getCombinedExerciseLibrary();
+  return lib.find((e) => e.name.toLowerCase() === (name || "").toLowerCase()) || null;
+}
+
+// Routine Migration and Store (workout_routines)
+function getMigratedDefaultRoutines() {
+  return [
+    {
+      id: "routine_push",
+      name: "Push Day",
+      muscleGroups: "Chest, Shoulders, Triceps",
+      days: ["Mon", "Thu"],
+      exercises: [
+        { name: "Barbell Bench Press", muscle: "Chest", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+        { name: "Overhead Press (Barbell)", muscle: "Shoulders", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+        { name: "Incline Dumbbell Press", muscle: "Chest", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+        { name: "Dumbbell Lateral Raise", muscle: "Shoulders", equipment: "Dumbbell", targetSets: 3, targetReps: 10 },
+        { name: "Triceps Rope Pushdown", muscle: "Triceps", equipment: "Cable", targetSets: 3, targetReps: 10 }
+      ]
+    },
+    {
+      id: "routine_pull",
+      name: "Pull Day",
+      muscleGroups: "Back, Biceps",
+      days: ["Tue", "Fri"],
+      exercises: [
+        { name: "Deadlift", muscle: "Back", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+        { name: "Lat Pulldown", muscle: "Back", equipment: "Machine", targetSets: 3, targetReps: 10 },
+        { name: "Barbell Bent-Over Row", muscle: "Back", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+        { name: "Face Pull", muscle: "Back", equipment: "Cable", targetSets: 3, targetReps: 10 },
+        { name: "Barbell Bicep Curl", muscle: "Biceps", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+        { name: "Hammer Curl", muscle: "Biceps", equipment: "Dumbbell", targetSets: 3, targetReps: 10 }
+      ]
+    },
+    {
+      id: "routine_leg",
+      name: "Leg Day",
+      muscleGroups: "Legs",
+      days: ["Wed", "Sat"],
+      exercises: [
+        { name: "Barbell Back Squat", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+        { name: "Romanian Deadlift (RDL)", muscle: "Legs", equipment: "Barbell", targetSets: 3, targetReps: 10 },
+        { name: "Leg Press", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 10 },
+        { name: "Leg Extension", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 10 },
+        { name: "Standing Calf Raise", muscle: "Legs", equipment: "Machine", targetSets: 3, targetReps: 10 }
+      ]
+    }
+  ];
+}
+
+let userRoutines = [];
+try {
+  const rawRoutines = localStorage.getItem("workout_routines");
+  if (rawRoutines === null) {
+    userRoutines = getMigratedDefaultRoutines();
+    workoutSafeSetJSON("workout_routines", userRoutines);
+  } else {
+    const parsedRoutines = workoutSafeGetJSON("workout_routines", null);
+    userRoutines = Array.isArray(parsedRoutines) ? parsedRoutines : getMigratedDefaultRoutines();
+  }
+} catch (e) {
+  userRoutines = getMigratedDefaultRoutines();
+}
+
+function saveUserRoutines() {
+  workoutSafeSetJSON("workout_routines", userRoutines);
+}
+
+/**
+ * Single editable calorie calculation for all Workout Tracker screens.
+ * Formula:
+ *   calories = (MET * bodyWeightKg * durationHours) + (totalVolumeKg / 1000) * 2
+ *   - Duration = (endTime - startTime) from timestamps (or stored duration seconds)
+ *   - MET = 5.0 for weight training (6.0 if >60% of done sets have 10+ reps or drop/failure sets exist)
+ *   - bodyWeightKg = saved Current Weight from Analytics (fallback 60 kg)
+ */
+function calculateWorkoutCalories(input) {
+  let durationSec = 0;
+  let exercises = [];
+  let totalVolumeKg = 0;
+  let bodyWeightKg =
+    workoutBodyMetrics && parseFloat(workoutBodyMetrics.currentWeight) > 0
+      ? parseFloat(workoutBodyMetrics.currentWeight)
+      : 60;
+
+  if (typeof input === "number") {
+    durationSec = Math.max(0, input * 60);
+  } else if (input && typeof input === "object") {
+    const startMs = parseFloat(input.startTime);
+    const endMs = parseFloat(input.endTime);
+    if (!isNaN(startMs) && !isNaN(endMs) && endMs > startMs) {
+      durationSec = (endMs - startMs) / 1000;
+    } else if (typeof input.durationSeconds === "number" && !isNaN(input.durationSeconds)) {
+      durationSec = Math.max(0, input.durationSeconds);
+    } else if (typeof input.duration === "number" && !isNaN(input.duration)) {
+      durationSec = Math.max(0, input.duration);
+    }
+    if (Array.isArray(input.exercises)) exercises = input.exercises;
+    if (typeof input.totalVolumeKg === "number" && !isNaN(input.totalVolumeKg)) {
+      totalVolumeKg = Math.max(0, input.totalVolumeKg);
+    } else if (typeof input.totalVolume === "number" && !isNaN(input.totalVolume)) {
+      totalVolumeKg = Math.max(0, input.totalVolume);
+    } else if (exercises.length > 0) {
+      totalVolumeKg = computeWorkoutVolumeKg(exercises);
+    }
+    if (typeof input.bodyWeightKg === "number" && input.bodyWeightKg > 0) {
+      bodyWeightKg = input.bodyWeightKg;
+    }
+  }
+
+  const durationHours = Math.max(0, durationSec) / 3600;
+
+  let doneSetsTotal = 0;
+  let highRepSets = 0;
+  let hasDropOrFailure = false;
+
+  exercises.forEach((ex) => {
+    (ex && Array.isArray(ex.sets) ? ex.sets : []).forEach((s) => {
+      if (s && s.done === true) {
+        doneSetsTotal++;
+        const reps = parseFloat(s.reps) || 0;
+        if (reps >= 10) highRepSets++;
+        const setType = String(s.type || "").toLowerCase();
+        if (setType === "drop" || setType === "drop set" || setType === "failure") {
+          hasDropOrFailure = true;
+        }
+      }
+    });
+  });
+
+  const met =
+    hasDropOrFailure || (doneSetsTotal > 0 && highRepSets / doneSetsTotal > 0.6)
+      ? 6.0
+      : 5.0;
+
+  const baseCalories = met * bodyWeightKg * durationHours;
+  const volumeBonus = (Math.max(0, totalVolumeKg) / 1000) * 2;
+  return Math.max(0, Math.round(baseCalories + volumeBonus));
+}
+
+// Shared volume calculation: sum of (weight * reps) for DONE working sets only (excludes Warm-up)
+function computeWorkoutVolumeKg(exercises) {
+  if (!Array.isArray(exercises)) return 0;
+  let vol = 0;
+  exercises.forEach((ex) => {
+    (ex && Array.isArray(ex.sets) ? ex.sets : []).forEach((s) => {
+      if (!s || s.done !== true) return;
+      const t = String(s.type || "Normal").toLowerCase();
+      if (t === "warm-up" || t === "warmup" || t === "w") return;
+      const wt = parseFloat(s.weight);
+      const reps = parseFloat(s.reps);
+      if (!isNaN(wt) && wt > 0 && !isNaN(reps) && reps > 0) {
+        vol += wt * reps;
+      }
+    });
+  });
+  return Math.round(vol * 10) / 10;
+}
+
+// Safely migrate old-format or malformed workout entries without deleting any saved data
+function migrateWorkoutDataSafely() {
+  if (!Array.isArray(premiumWorkoutData)) {
+    premiumWorkoutData = [];
+    return false;
+  }
+  let changed = false;
+
+  premiumWorkoutData = premiumWorkoutData
+    .filter((w) => w && typeof w === "object")
+    .map((w, idx) => {
+      const copy = { ...w };
+      if (copy.id === undefined || copy.id === null || copy.id === "") {
+        copy.id = Date.now() + idx;
+        changed = true;
+      }
+      const ts = getWorkoutTimestampSafe(copy) || Date.now();
+      if (!copy.date) {
+        copy.date = getWorkoutISTYMD(ts);
+        changed = true;
+      }
+      if (!copy.isoDate) {
+        copy.isoDate = new Date(ts).toISOString();
+        changed = true;
+      }
+
+      // Migrate legacy single-exercise format (name / sets / reps / weight) into exercises[]
+      if (!Array.isArray(copy.exercises)) {
+        const exName =
+          copy.name && String(copy.name).trim() && String(copy.name) !== "undefined"
+            ? String(copy.name).trim()
+            : (copy.splitName && String(copy.splitName).trim()) || "Workout Exercise";
+        const setsCount = Math.max(0, parseInt(copy.sets, 10) || 0);
+        const repsVal = Math.max(0, parseFloat(copy.reps) || 0);
+        const weightVal = Math.max(0, parseFloat(copy.weight) || 0);
+        const dbMatch = WORKOUT_DB_MAP.get(exName.toLowerCase());
+        const migratedSets = [];
+        const totalSetsToBuild = setsCount > 0 ? setsCount : (repsVal > 0 || weightVal > 0 ? 1 : 0);
+        for (let s = 0; s < totalSetsToBuild; s++) {
+          migratedSets.push({
+            setNum: s + 1,
+            weight: weightVal,
+            reps: repsVal,
+            type: "Normal",
+            done: true
+          });
+        }
+        copy.splitName = copy.splitName || exName || "Workout";
+        copy.exercises = migratedSets.length > 0
+          ? [{
+              name: exName,
+              muscle: (dbMatch && dbMatch.muscle) || copy.muscle || "Other",
+              note: copy.note || "",
+              sets: migratedSets
+            }]
+          : [];
+        if (!copy.duration || isNaN(copy.duration) || copy.duration <= 0) {
+          copy.duration = Math.max(60, Math.max(1, migratedSets.length) * 180);
+        }
+        changed = true;
+      } else {
+        if (!copy.splitName || String(copy.splitName) === "undefined") {
+          copy.splitName = (copy.name && String(copy.name) !== "undefined") ? String(copy.name) : "Workout";
+          changed = true;
+        }
+        copy.exercises = copy.exercises
+          .filter((ex) => ex && typeof ex === "object")
+          .map((ex) => {
+            const safeName =
+              ex.name && String(ex.name).trim() && String(ex.name) !== "undefined"
+                ? String(ex.name).trim()
+                : "Exercise";
+            const dbMatch = WORKOUT_DB_MAP.get(safeName.toLowerCase());
+            const safeSets = Array.isArray(ex.sets)
+              ? ex.sets.filter((s) => s && typeof s === "object").map((s, sIdx) => ({
+                  setNum: s.setNum || sIdx + 1,
+                  weight: Math.max(0, parseFloat(s.weight) || 0),
+                  reps: Math.max(0, parseFloat(s.reps) || 0),
+                  type: s.type || "Normal",
+                  done: s.done !== false
+                }))
+              : [];
+            return {
+              ...ex,
+              name: safeName,
+              muscle: ex.muscle || (dbMatch && dbMatch.muscle) || "Other",
+              sets: safeSets
+            };
+          });
+      }
+
+      if (copy.startTime && copy.endTime && copy.endTime > copy.startTime) {
+        copy.duration = Math.max(1, Math.floor((copy.endTime - copy.startTime) / 1000));
+      } else {
+        copy.duration = Math.max(0, parseInt(copy.duration, 10) || 0);
+      }
+
+      return copy;
+    });
+
+  return changed;
+}
+
+function parseWorkoutDateSafely(str) {
+  if (!str) return null;
+  if (str instanceof Date && !isNaN(str.getTime())) return str;
+  if (typeof str === "number" && !isNaN(str)) return new Date(str);
+  if (typeof str !== "string") return null;
+  const trimmed = str.trim();
+  if (!trimmed) return null;
+
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (ymdMatch) {
+    const y = parseInt(ymdMatch[1], 10);
+    const m = parseInt(ymdMatch[2], 10);
+    const d = parseInt(ymdMatch[3], 10);
+    return new Date(Date.UTC(y, m - 1, d, 12, 0, 0) - WORKOUT_IST_OFFSET_MS);
+  }
+
+  if (trimmed.includes("/") && !trimmed.includes("T")) {
+    const parts = trimmed.split("/");
+    if (parts.length === 3) {
+      const p0 = parseInt(parts[0], 10);
+      const p1 = parseInt(parts[1], 10);
+      const p2 = parseInt(parts[2], 10);
+      if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2) && p2 >= 1970) {
+        if (p1 >= 1 && p1 <= 12 && p0 >= 1 && p0 <= 31) {
+          return new Date(Date.UTC(p2, p1 - 1, p0, 12, 0, 0) - WORKOUT_IST_OFFSET_MS);
+        }
+        if (p0 >= 1 && p0 <= 12 && p1 >= 1 && p1 <= 31) {
+          return new Date(Date.UTC(p2, p0 - 1, p1, 12, 0, 0) - WORKOUT_IST_OFFSET_MS);
+        }
+      }
+    }
+  }
+
+  const d = new Date(trimmed);
+  if (!isNaN(d.getTime())) return d;
+  return null;
+}
+
+// Calculate consecutive days streak with at least one workout (Asia/Kolkata day keys)
+function calculateWorkoutStreak(workouts) {
+  if (!workouts || workouts.length === 0) return 0;
+
+  const dateSet = new Set();
+  workouts.forEach((w) => {
+    const ts = getWorkoutTimestampSafe(w);
+    if (ts > 0) {
+      dateSet.add(getWorkoutISTYMD(ts));
+    }
+  });
+
+  const nowMs = Date.now();
+  const todayStr = getWorkoutISTYMD(nowMs);
+  const yesterdayStr = getWorkoutISTYMD(nowMs - 86400000);
+
+  let streak = 0;
+  let cursorMs = nowMs;
+
+  if (dateSet.has(todayStr)) {
+    while (dateSet.has(getWorkoutISTYMD(cursorMs))) {
+      streak++;
+      cursorMs -= 86400000;
+    }
+  } else if (dateSet.has(yesterdayStr)) {
+    cursorMs = nowMs - 86400000;
+    while (dateSet.has(getWorkoutISTYMD(cursorMs))) {
+      streak++;
+      cursorMs -= 86400000;
+    }
+  }
+
+  return streak;
+}
+
+// Active workout state
+let activeWorkout = null;
+let activeWorkoutTimerInterval = null;
+let restTimerInterval = null;
+let restTimerHideTimeout = null;
+let restTimeRemaining = 0;
+let exercisePickerMode = "add"; // "add" or "replace"
+let exercisePickerTargetIndex = null;
+let activeOpenDropdownIndex = null;
+let workoutAudioContext = null;
+
+// Bridge top-level let bindings to window for workoutSmart.js interoperability
+Object.defineProperty(window, "premiumWorkoutData", {
+  get: () => premiumWorkoutData,
+  set: (v) => { premiumWorkoutData = Array.isArray(v) ? v : []; },
+  configurable: true
+});
+Object.defineProperty(window, "userRoutines", {
+  get: () => userRoutines,
+  set: (v) => { userRoutines = Array.isArray(v) ? v : []; },
+  configurable: true
+});
+Object.defineProperty(window, "activeWorkout", {
+  get: () => activeWorkout,
+  set: (v) => { activeWorkout = v; },
+  configurable: true
+});
+Object.defineProperty(window, "workoutBodyMetrics", {
+  get: () => workoutBodyMetrics,
+  set: (v) => { workoutBodyMetrics = v && typeof v === "object" ? v : { currentWeight: 59, goalWeight: 75 }; },
+  configurable: true
+});
+
+window.syncWorkoutMemoryFromStorage = function () {
+  const loadedWorkouts = workoutSafeGetJSON("lifeflow_premium_workouts", []);
+  premiumWorkoutData = Array.isArray(loadedWorkouts) ? loadedWorkouts : [];
+  const loadedRoutines = workoutSafeGetJSON("workout_routines", null);
+  userRoutines = Array.isArray(loadedRoutines) ? loadedRoutines : getMigratedDefaultRoutines();
+  const loadedMetrics = workoutSafeGetJSON("lifeflow_workout_metrics", null);
+  if (loadedMetrics && typeof loadedMetrics === "object") {
+    workoutBodyMetrics = {
+      currentWeight: loadedMetrics.currentWeight > 0 ? loadedMetrics.currentWeight : 59,
+      goalWeight: loadedMetrics.goalWeight > 0 ? loadedMetrics.goalWeight : 75
+    };
+  }
+  workoutLibraryRevision++;
+  bumpWorkoutRevision();
+};
+
+// Format duration mm:ss or hh:mm:ss
+function formatWorkoutDuration(totalSeconds) {
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  if (hrs > 0) {
+    return `${hrs.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  }
+  return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+}
+
+// Lookup last logged weight & reps for an exercise (O(1) cached, respects current unit)
+function getPreviousExerciseStats(exerciseName, setIndex) {
+  const unit = getWorkoutWeightUnit();
+  const key = (exerciseName || "").toLowerCase();
+  const lastMap = getCachedLastExerciseSetsMap();
+  const completed = lastMap.get(key);
+  if (completed && completed.length > 0) {
+    const s = completed[setIndex] || completed[completed.length - 1];
+    if (s && (s.weight > 0 || s.reps > 0)) {
+      return `${formatWorkoutWeightVal(s.weight)}${unit} × ${s.reps}`;
+    }
+  }
+
+  const prs = getCachedWorkoutPRs();
+  if (prs && prs[exerciseName] && prs[exerciseName].bestWeight > 0) {
+    return `${formatWorkoutWeightVal(prs[exerciseName].bestWeight)}${unit} (PR)`;
+  }
+
+  return "—";
+}
+
+// Calculate active workout total volume (DONE working sets only, excludes warm-ups)
+function getActiveWorkoutVolume() {
+  if (!activeWorkout || !activeWorkout.exercises) return 0;
+  return computeWorkoutVolumeKg(activeWorkout.exercises);
+}
+
+// Sync any live DOM weight/reps inputs into activeWorkout before toggling set or finishing
+function syncActiveWorkoutInputsFromDOM() {
+  if (!activeWorkout || !Array.isArray(activeWorkout.exercises)) return;
+  const container = document.getElementById("workoutExerciseCardsList");
+  if (!container) return;
+
+  const isLb = getWorkoutWeightUnit() === "lb";
+  const maxWt = isLb ? 11000 : 5000;
+
+  container.querySelectorAll(".workout-exercise-card[data-exercise-index]").forEach((card) => {
+    const exIdx = parseInt(card.getAttribute("data-exercise-index"), 10);
+    const ex = activeWorkout.exercises[exIdx];
+    if (!ex || !Array.isArray(ex.sets)) return;
+
+    card.querySelectorAll(".workout-set-row[data-set-index]").forEach((row) => {
+      const sIdx = parseInt(row.getAttribute("data-set-index"), 10);
+      const set = ex.sets[sIdx];
+      if (!set) return;
+
+      const wtInput = row.querySelector(".workout-input-weight");
+      const repsInput = row.querySelector(".workout-input-reps");
+
+      if (wtInput && !wtInput.disabled) {
+        const rawW = wtInput.value;
+        if (rawW !== "" && !isNaN(parseFloat(rawW))) {
+          const parsed = Math.max(0, Math.min(maxWt, parseFloat(rawW)));
+          set.weight = isLb
+            ? Math.round((parsed / 2.20462) * 100) / 100
+            : Math.round(parsed * 100) / 100;
+        } else {
+          set.weight = "";
+        }
+      }
+
+      if (repsInput && !repsInput.disabled) {
+        const rawR = repsInput.value;
+        if (rawR !== "" && !isNaN(parseFloat(rawR))) {
+          set.reps = Math.max(0, Math.min(1000, Math.round(parseFloat(rawR))));
+        } else {
+          set.reps = "";
+        }
+      }
+    });
+  });
+}
+
+// Auto-save active workout state
+function autoSaveActiveWorkout() {
+  if (!activeWorkout) {
+    workoutSafeRemove("workout_active");
+    return;
+  }
+  workoutSafeSetJSON("workout_active", activeWorkout);
+}
+
+let pendingStartWorkoutSplitKey = null;
+
+function getExistingInProgressWorkout() {
+  if (activeWorkout && typeof activeWorkout === "object" && Array.isArray(activeWorkout.exercises)) {
+    return activeWorkout;
+  }
+  const saved = workoutSafeGetJSON("workout_active", null);
+  if (saved && typeof saved === "object" && Array.isArray(saved.exercises)) {
+    activeWorkout = saved;
+    return saved;
+  }
+  return null;
+}
+
+// Start active workout (with in-progress Resume vs Start New guard)
+function startNewActiveWorkout(splitKey, options = {}) {
+  const existing = getExistingInProgressWorkout();
+  if (existing && !options.forceNew) {
+    pendingStartWorkoutSplitKey = splitKey;
+    const modal = document.getElementById("workoutInProgressChoiceModal");
+    const msg = document.getElementById("workoutInProgressMsg");
+    if (msg) {
+      msg.textContent = `"${existing.splitName || "Active Workout"}" is already in progress. Resume current workout or start new?`;
+    }
+    if (modal) {
+      modal.hidden = false;
+      return;
+    }
+  }
+
+  let splitName = "Empty Workout";
+  const exercises = [];
+
+  if (splitKey && splitKey !== "empty") {
+    const keyLower = String(splitKey).toLowerCase();
+    // Check userRoutines by id or name first, then templates, then legacy splits
+    const routine =
+      userRoutines.find(
+        (r) => r && (String(r.id) === String(splitKey) || (r.name || "").toLowerCase() === keyLower)
+      ) ||
+      WORKOUT_TEMPLATES.find(
+        (t) => t && (String(t.id) === String(splitKey) || (t.name || "").toLowerCase() === keyLower)
+      );
+
+    if (routine) {
+      splitName = routine.name || "Workout";
+      (routine.exercises || []).forEach((item, idx) => {
+        const exName = typeof item === "string" ? item : (item && item.name ? item.name : "");
+        if (!exName) return;
+        const parsedTargetSets = typeof item === "object" && item && item.targetSets ? parseInt(item.targetSets, 10) : 3;
+        const targetSets = !isNaN(parsedTargetSets) && parsedTargetSets > 0 ? Math.min(20, parsedTargetSets) : 3;
+        const parsedTargetReps = typeof item === "object" && item && item.targetReps ? parseInt(item.targetReps, 10) : 10;
+        const targetReps = !isNaN(parsedTargetReps) && parsedTargetReps > 0 ? Math.min(100, parsedTargetReps) : 10;
+        const dbEntry = getExerciseFromLibrary(exName);
+        const sets = [];
+        for (let s = 1; s <= targetSets; s++) {
+          sets.push({
+            setNum: s,
+            type: "Normal",
+            weight: "",
+            reps: "",
+            targetReps: targetReps,
+            done: false
+          });
+        }
+        exercises.push({
+          id: "ex_" + Date.now() + "_" + idx + "_" + Math.random().toString(36).slice(2, 6),
+          name: exName,
+          muscle: (dbEntry && dbEntry.muscle) || (typeof item === "object" && item && item.muscle) || "Other",
+          note: "",
+          showNote: false,
+          targetSets: targetSets,
+          targetReps: targetReps,
+          sets: sets
+        });
+      });
+    } else if (WORKOUT_SPLITS[splitKey]) {
+      const split = WORKOUT_SPLITS[splitKey];
+      splitName = split.name;
+      split.exercises.forEach((exName, idx) => {
+        const dbEntry = getExerciseFromLibrary(exName);
+        exercises.push({
+          id: "ex_" + Date.now() + "_" + idx + "_" + Math.random().toString(36).slice(2, 6),
+          name: exName,
+          muscle: dbEntry ? dbEntry.muscle : "Other",
+          note: "",
+          showNote: false,
+          targetSets: 3,
+          targetReps: 10,
+          sets: [
+            { setNum: 1, type: "Normal", weight: "", reps: "", targetReps: 10, done: false },
+            { setNum: 2, type: "Normal", weight: "", reps: "", targetReps: 10, done: false },
+            { setNum: 3, type: "Normal", weight: "", reps: "", targetReps: 10, done: false }
+          ]
+        });
+      });
+    }
+  }
+
+  activeWorkout = {
+    id: Date.now(),
+    startTime: Date.now(),
+    splitName: splitName,
+    exercises: exercises
+  };
+
+  autoSaveActiveWorkout();
+  openActiveWorkoutScreen();
+}
+
+function handleActiveOutsideClick() {
+  document.querySelectorAll(".workout-exercise-dropdown").forEach((el) => {
+    el.style.display = "none";
+  });
+  activeOpenDropdownIndex = null;
+}
+
+// Open active workout full-screen UI
+function openActiveWorkoutScreen() {
+  const screen = document.getElementById("workoutActiveScreen");
+  const mobileNav = document.getElementById("mobileNav");
+  if (!screen) return;
+
+  // Hide bottom bar while active workout is open
+  if (mobileNav) mobileNav.style.display = "none";
+  screen.style.display = "flex";
+
+  const splitTitle = document.getElementById("workoutActiveSplitTitle");
+  if (splitTitle && activeWorkout) {
+    splitTitle.textContent = activeWorkout.splitName || "Active Workout";
+  }
+
+  // Start live elapsed timer (timestamp-based)
+  clearInterval(activeWorkoutTimerInterval);
+  updateActiveTimerDisplay();
+  activeWorkoutTimerInterval = setInterval(updateActiveTimerDisplay, 1000);
+
+  // Restore active rest timer if one was running across refresh (exact timestamp)
+  if (activeWorkout && activeWorkout.restTimerEndTime) {
+    if (activeWorkout.restTimerEndTime > Date.now()) {
+      startRestTimerFromEndTime(activeWorkout.restTimerEndTime);
+    } else {
+      delete activeWorkout.restTimerEndTime;
+      autoSaveActiveWorkout();
+    }
+  }
+
+  document.removeEventListener("click", handleActiveOutsideClick);
+  document.addEventListener("click", handleActiveOutsideClick);
+
+  renderActiveExerciseCards();
+  updateActiveVolumeDisplay();
+
+  // Screen Wake Lock API (Preferences)
+  if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.requestScreenWakeLock === "function") {
+    WorkoutSmart.requestScreenWakeLock();
+  }
+}
+
+// Close active workout screen
+function closeActiveWorkoutScreen() {
+  const screen = document.getElementById("workoutActiveScreen");
+  const mobileNav = document.getElementById("mobileNav");
+  if (screen) screen.style.display = "none";
+  if (mobileNav) mobileNav.style.display = "";
+
+  clearInterval(activeWorkoutTimerInterval);
+  activeWorkoutTimerInterval = null;
+  clearInterval(restTimerInterval);
+  restTimerInterval = null;
+  clearTimeout(restTimerHideTimeout);
+  restTimerHideTimeout = null;
+  restTimerEndTime = 0;
+  restTimeRemaining = 0;
+  document.removeEventListener("click", handleActiveOutsideClick);
+
+  const restBar = document.getElementById("workoutRestTimerBar");
+  if (restBar) restBar.style.display = "none";
+
+  if (workoutAudioContext && workoutAudioContext.state === "running" && typeof workoutAudioContext.suspend === "function") {
+    workoutAudioContext.suspend().catch(() => {});
+  }
+
+  // Release Screen Wake Lock & smart timers
+  if (typeof WorkoutSmart !== "undefined") {
+    if (typeof WorkoutSmart.releaseScreenWakeLock === "function") {
+      WorkoutSmart.releaseScreenWakeLock();
+    }
+    if (typeof WorkoutSmart.cleanupActiveTimers === "function") {
+      WorkoutSmart.cleanupActiveTimers();
+    }
+  }
+}
+
+// Update elapsed timer display (also detects IST midnight rollover)
+function updateActiveTimerDisplay() {
+  const timerEl = document.getElementById("workoutActiveTimer");
+  if (!timerEl || !activeWorkout) return;
+  const elapsed = Math.floor((Date.now() - activeWorkout.startTime) / 1000);
+  timerEl.textContent = formatWorkoutDuration(Math.max(0, elapsed));
+  const nowDayKey = getWorkoutISTYMD(Date.now());
+  if (nowDayKey !== lastWorkoutRenderedDayKey) {
+    lastWorkoutRenderedDayKey = nowDayKey;
+    bumpWorkoutRevision();
+  }
+}
+
+// Update live total volume in topbar
+function updateActiveVolumeDisplay() {
+  const volEl = document.getElementById("workoutActiveVolume");
+  if (!volEl) return;
+  const vol = getActiveWorkoutVolume();
+  const unit = typeof WorkoutSmart !== "undefined" ? WorkoutSmart.getWeightUnit() : "kg";
+  const displayVol = unit === "lb" ? Math.round(vol * 2.20462) : vol;
+  volEl.textContent = `${displayVol.toLocaleString()} ${unit}`;
+}
+
+// Render exercise cards inside active workout
+function renderActiveExerciseCards() {
+  const container = document.getElementById("workoutExerciseCardsList");
+  if (!container || !activeWorkout) return;
+  container.innerHTML = "";
+
+  if (activeWorkout.exercises.length === 0) {
+    container.innerHTML = `
+      <div style="text-align:center; padding: 2.5rem 1rem; color: var(--text-secondary); background: var(--bg-card); border: 1px dashed var(--border); border-radius: var(--radius);">
+        <p style="font-weight: 600; margin-bottom: 0.5rem; color: var(--text);">No exercises yet</p>
+        <p style="font-size: 0.8125rem;">Tap <strong>+ Add Exercise</strong> below to build your workout.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const cardsFrag = document.createDocumentFragment();
+  activeWorkout.exercises.forEach((ex, exIndex) => {
+    const card = document.createElement("div");
+    card.className = "card workout-exercise-card";
+    card.setAttribute("data-exercise-index", exIndex);
+
+    let setsRowsHtml = "";
+    (ex.sets || []).forEach((set, sIndex) => {
+      const prevStats = getPreviousExerciseStats(ex.name, sIndex);
+
+      // Determine tag label
+      let tagLabel = set.setNum || sIndex + 1;
+      if (set.type === "Warm-up") tagLabel = "W";
+      else if (set.type === "Drop") tagLabel = "D";
+      else if (set.type === "Failure") tagLabel = "F";
+
+      setsRowsHtml += `
+        <div class="workout-set-row ${set.done ? "workout-set-row--done" : ""}" data-set-index="${sIndex}">
+          <button
+            type="button"
+            class="workout-set-tag-btn tag--${(set.type || "normal").toLowerCase()}"
+            title="Set type: ${set.type || "Normal"} (tap to cycle)"
+            onclick="cycleSetType(${exIndex}, ${sIndex})"
+          >${tagLabel}</button>
+
+          <span class="workout-set-previous" title="Previous: ${prevStats}">${prevStats}</span>
+
+          <div style="display:flex; align-items:center; gap:2px; min-width:0;">
+            <input
+              type="number"
+              step="any"
+              min="0"
+              max="5000"
+              inputmode="decimal"
+              class="workout-input workout-input-weight"
+              aria-label="Weight for set ${sIndex + 1}"
+              placeholder="0"
+              value="${(set.weight !== undefined && set.weight !== "" && !isNaN(set.weight)) ? (typeof WorkoutSmart !== 'undefined' && WorkoutSmart.getWeightUnit() === 'lb' ? WorkoutSmart.kgToLb(set.weight) : set.weight) : ""}"
+              ${set.done ? "disabled" : ""}
+              oninput="updateSetValueLive(${exIndex}, ${sIndex}, 'weight', this.value)"
+              onchange="updateSetValue(${exIndex}, ${sIndex}, 'weight', this.value, this)"
+            />
+            <button
+              type="button"
+              class="workout-plate-calc-btn-row"
+              title="Calculate plates"
+              aria-label="Open plate calculator for set ${sIndex + 1}"
+              onclick="if (typeof WorkoutSmart !== 'undefined') WorkoutSmart.openPlateCalculator(activeWorkout?.exercises?.[${exIndex}]?.sets?.[${sIndex}]?.weight || 0);"
+            >🧮</button>
+          </div>
+
+          <input
+            type="number"
+            step="1"
+            min="0"
+            max="1000"
+            inputmode="numeric"
+            class="workout-input workout-input-reps"
+            aria-label="Reps for set ${sIndex + 1}"
+            placeholder="${set.targetReps || ex.targetReps || 10}"
+            value="${set.reps !== undefined && set.reps !== "" ? set.reps : ""}"
+            ${set.done ? "disabled" : ""}
+            oninput="updateSetValueLive(${exIndex}, ${sIndex}, 'reps', this.value)"
+            onchange="updateSetValue(${exIndex}, ${sIndex}, 'reps', this.value, this)"
+          />
+
+          <button
+            type="button"
+            class="workout-set-check-btn ${set.done ? "checked" : ""}"
+            onclick="toggleSetDone(${exIndex}, ${sIndex})"
+            aria-label="${set.done ? "Unlock set" : "Check set complete"}"
+          >${set.done ? "✓" : ""}</button>
+        </div>
+      `;
+    });
+
+    const overloadSugg = typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.computeProgressiveOverload === "function"
+      ? WorkoutSmart.computeProgressiveOverload(ex.name, ex.targetReps)
+      : null;
+    const overloadChipHtml = overloadSugg
+      ? `<div><button type="button" class="workout-overload-chip" onclick="WorkoutSmart.applyOverloadSuggestion(${exIndex})" title="Tap to fill empty sets">💡 ${escapeHtml(overloadSugg.chipText)}</button></div>`
+      : "";
+
+    card.innerHTML = `
+      <div class="workout-exercise-card__header">
+        <div>
+          <h4 class="workout-exercise-card__title">${escapeHtml(ex.name)}</h4>
+          <span style="font-size:0.6875rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">${escapeHtml(ex.muscle || "Exercise")}</span>
+          ${overloadChipHtml}
+        </div>
+        <div class="workout-exercise-menu-wrap">
+          <button type="button" class="btn-icon btn-icon--sm" onclick="toggleExerciseMenu(${exIndex}, event)" aria-label="Exercise options for ${escapeHtml(ex.name)}">⋮</button>
+          <div class="workout-exercise-dropdown" id="exMenu_${exIndex}" style="display:none;">
+            <button type="button" onclick="if (typeof WorkoutSmart !== 'undefined') WorkoutSmart.openPlateCalculator();">🏋️ Plate Calculator</button>
+            <button type="button" onclick="if (typeof WorkoutSmart !== 'undefined') WorkoutSmart.promptExerciseRestTime(activeWorkout?.exercises?.[${exIndex}]?.name);">⏱️ Set rest time for this exercise</button>
+            <button type="button" onclick="openExercisePickerForReplace(${exIndex})">🔄 Replace</button>
+            <button type="button" onclick="toggleExerciseNoteField(${exIndex})">📝 ${ex.note || ex.showNote ? "Edit Note" : "Add Note"}</button>
+            <button type="button" onclick="deleteExerciseFromActive(${exIndex})" style="color:var(--danger);">🗑️ Delete</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="workout-exercise-note-wrap" id="exNoteWrap_${exIndex}" style="${ex.note || ex.showNote ? "display:block;" : "display:none;"}">
+        <input
+          type="text"
+          class="workout-exercise-note-field"
+          aria-label="Note for ${escapeHtml(ex.name)}"
+          placeholder="Add note (grip, seat height, form cues)..."
+          value="${escapeHtml(ex.note || "")}"
+          oninput="updateExerciseNote(${exIndex}, this.value)"
+          onchange="updateExerciseNote(${exIndex}, this.value)"
+        />
+      </div>
+
+      <div class="workout-set-table">
+        <div class="workout-set-header-row">
+          <span>Set</span>
+          <span>Previous</span>
+          <span>${getWorkoutWeightUnit()}</span>
+          <span>Reps</span>
+          <span>✓</span>
+        </div>
+        <div class="workout-set-rows">
+          ${setsRowsHtml}
+        </div>
+      </div>
+
+      <button type="button" class="btn btn--ghost btn--sm" style="color:var(--text-secondary); width:100%; min-height:44px; margin-top:2px;" onclick="addSetToExercise(${exIndex})">
+        + Add Set
+      </button>
+    `;
+
+    cardsFrag.appendChild(card);
+  });
+  container.appendChild(cardsFrag);
+}
+
+// Toggle three-dot menu on exercise card
+function toggleExerciseMenu(exIndex, event) {
+  if (event) event.stopPropagation();
+  const dropdown = document.getElementById(`exMenu_${exIndex}`);
+  if (!dropdown) return;
+
+  const isVisible = dropdown.style.display === "flex";
+  // Close any open menus
+  document.querySelectorAll(".workout-exercise-dropdown").forEach((el) => {
+    el.style.display = "none";
+  });
+
+  if (!isVisible) {
+    dropdown.style.display = "flex";
+    activeOpenDropdownIndex = exIndex;
+  } else {
+    activeOpenDropdownIndex = null;
+  }
+}
+
+// Active workout outside-click handler is attached on openActiveWorkoutScreen and removed on closeActiveWorkoutScreen
+
+// Toggle note field for exercise
+function toggleExerciseNoteField(exIndex) {
+  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
+  activeWorkout.exercises[exIndex].showNote = !activeWorkout.exercises[exIndex].showNote;
+  const wrap = document.getElementById(`exNoteWrap_${exIndex}`);
+  if (wrap) {
+    wrap.style.display = activeWorkout.exercises[exIndex].showNote ? "block" : "none";
+    if (activeWorkout.exercises[exIndex].showNote) {
+      wrap.querySelector("input")?.focus();
+    }
+  }
+  autoSaveActiveWorkout();
+}
+
+// Update exercise note
+function updateExerciseNote(exIndex, val) {
+  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
+  activeWorkout.exercises[exIndex].note = val.trim();
+  autoSaveActiveWorkout();
+}
+
+// Delete exercise from active workout
+function deleteExerciseFromActive(exIndex) {
+  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
+  const ex = activeWorkout.exercises[exIndex];
+  if (confirm(`Remove "${ex.name}" from current workout?`)) {
+    activeWorkout.exercises.splice(exIndex, 1);
+    autoSaveActiveWorkout();
+    renderActiveExerciseCards();
+    updateActiveVolumeDisplay();
+  }
+}
+
+// Cycle Set Type: Normal -> Warm-up -> Drop -> Failure -> Normal
+function cycleSetType(exIndex, sIndex) {
+  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
+  const set = activeWorkout.exercises[exIndex].sets[sIndex];
+  if (!set) return;
+
+  const sequence = ["Normal", "Warm-up", "Drop", "Failure"];
+  const currentIdx = sequence.indexOf(set.type || "Normal");
+  set.type = sequence[(currentIdx + 1) % sequence.length];
+
+  autoSaveActiveWorkout();
+  renderActiveExerciseCards();
+  updateActiveVolumeDisplay();
+}
+
+// Update weight / reps value in set (clamping negative/invalid inputs)
+function applySetFieldUpdate(exIndex, sIndex, field, value, inputEl = null) {
+  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
+  const set = activeWorkout.exercises[exIndex].sets[sIndex];
+  if (!set) return;
+
+  if (field === "weight") {
+    if (value !== "" && !isNaN(parseFloat(value))) {
+      const isLb = getWorkoutWeightUnit() === "lb";
+      const maxVal = isLb ? 11000 : 5000;
+      const parsed = Math.max(0, Math.min(maxVal, parseFloat(value)));
+      set.weight = isLb ? Math.round((parsed / 2.20462) * 100) / 100 : Math.round(parsed * 100) / 100;
+      if (inputEl) {
+        inputEl.value = isLb ? Math.round(parsed * 10) / 10 : Math.round(parsed * 100) / 100;
+      }
+    } else {
+      set.weight = "";
+      if (inputEl) inputEl.value = "";
+    }
+  } else if (field === "reps") {
+    if (value !== "" && !isNaN(parseInt(value, 10))) {
+      const clampedReps = Math.max(0, Math.min(1000, parseInt(value, 10)));
+      set.reps = clampedReps;
+      if (inputEl) inputEl.value = clampedReps;
+    } else {
+      set.reps = "";
+      if (inputEl) inputEl.value = "";
+    }
+  }
+
+  autoSaveActiveWorkout();
+  updateActiveVolumeDisplay();
+}
+
+function updateSetValueLive(exIndex, sIndex, field, value) {
+  applySetFieldUpdate(exIndex, sIndex, field, value, null);
+}
+
+function updateSetValue(exIndex, sIndex, field, value, inputEl = null) {
+  applySetFieldUpdate(exIndex, sIndex, field, value, inputEl);
+}
+
+// Add new set to exercise card
+function addSetToExercise(exIndex) {
+  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
+  const sets = activeWorkout.exercises[exIndex].sets;
+  const lastSet = sets[sets.length - 1];
+
+  sets.push({
+    setNum: sets.length + 1,
+    type: "Normal",
+    weight: lastSet ? lastSet.weight : "",
+    reps: lastSet ? lastSet.reps : "",
+    done: false
+  });
+
+  autoSaveActiveWorkout();
+  renderActiveExerciseCards();
+}
+
+// Toggle set done checkmark
+function toggleSetDone(exIndex, sIndex) {
+  syncActiveWorkoutInputsFromDOM();
+  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
+  const set = activeWorkout.exercises[exIndex].sets[sIndex];
+  if (!set) return;
+
+  set.done = !set.done;
+
+  // Auto-fill from previous set if empty on checking
+  if (set.done) {
+    if ((set.weight === "" || set.weight === undefined) && sIndex > 0) {
+      set.weight = activeWorkout.exercises[exIndex].sets[sIndex - 1].weight;
+    }
+    if ((set.reps === "" || set.reps === undefined) && sIndex > 0) {
+      set.reps = activeWorkout.exercises[exIndex].sets[sIndex - 1].reps;
+    }
+
+    // Auto-start rest timer if enabled in preferences
+    const prefs = typeof WorkoutSmart !== "undefined" ? WorkoutSmart.getPreferences() : { autoStartRestTimer: true };
+    if (prefs.autoStartRestTimer) {
+      const restSecs = typeof WorkoutSmart !== "undefined" ? WorkoutSmart.getExerciseRestTime(activeWorkout.exercises[exIndex].name) : 90;
+      startRestTimer(restSecs);
+    }
+
+    // Check & celebrate PR (Feature C)
+    if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.checkAndCelebratePR === "function") {
+      WorkoutSmart.checkAndCelebratePR(exIndex, sIndex);
+    }
+  }
+
+  autoSaveActiveWorkout();
+  renderActiveExerciseCards();
+  updateActiveVolumeDisplay();
+}
+
+// Rest timer logic (timestamp-based, accurate after backgrounding)
+let restTimerEndTime = 0;
+
+function syncRestTimerFromTimestamp() {
+  if (!restTimerEndTime || restTimerEndTime <= 0) return;
+  const remaining = Math.max(0, Math.ceil((restTimerEndTime - Date.now()) / 1000));
+  restTimeRemaining = remaining;
+  updateRestCountdownDisplay();
+  if (restTimeRemaining <= 0) {
+    clearInterval(restTimerInterval);
+    restTimerInterval = null;
+    restTimerEndTime = 0;
+    if (activeWorkout && activeWorkout.restTimerEndTime) {
+      delete activeWorkout.restTimerEndTime;
+      autoSaveActiveWorkout();
+    }
+    onRestTimerComplete();
+  }
+}
+
+function startRestTimerFromEndTime(endTimeMs) {
+  const remaining = Math.max(0, Math.ceil((endTimeMs - Date.now()) / 1000));
+  if (remaining <= 0) return;
+  clearTimeout(restTimerHideTimeout);
+  restTimerHideTimeout = null;
+  restTimerEndTime = endTimeMs;
+  restTimeRemaining = remaining;
+  const restBar = document.getElementById("workoutRestTimerBar");
+  if (!restBar) return;
+
+  restBar.style.display = "flex";
+  updateRestCountdownDisplay();
+
+  clearInterval(restTimerInterval);
+  restTimerInterval = setInterval(syncRestTimerFromTimestamp, 500);
+}
+
+function startRestTimer(seconds) {
+  const duration = Math.max(1, parseInt(seconds, 10) || (typeof WorkoutSmart !== "undefined" ? WorkoutSmart.getPreferences().defaultRestSeconds : 90));
+  const endTimeMs = Date.now() + duration * 1000;
+  if (activeWorkout) {
+    activeWorkout.restTimerEndTime = endTimeMs;
+    autoSaveActiveWorkout();
+  }
+  startRestTimerFromEndTime(endTimeMs);
+}
+
+function updateRestCountdownDisplay() {
+  const cd = document.getElementById("workoutRestCountdown");
+  if (!cd) return;
+  const mins = Math.floor(restTimeRemaining / 60);
+  const secs = restTimeRemaining % 60;
+  cd.textContent = `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+}
+
+function onRestTimerComplete() {
+  const cd = document.getElementById("workoutRestCountdown");
+  if (cd) cd.textContent = "Time's up!";
+
+  const prefs = typeof WorkoutSmart !== "undefined" ? WorkoutSmart.getPreferences() : { soundEnabled: true, vibrationEnabled: true };
+
+  // Device vibration (preferences)
+  if (prefs.vibrationEnabled && typeof navigator !== "undefined" && navigator.vibrate) {
+    try {
+      navigator.vibrate([200, 100, 200]);
+    } catch (e) {}
+  }
+
+  // Audio chime (preferences) - reuse single AudioContext to prevent hardware leaks
+  if (prefs.soundEnabled) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        if (!workoutAudioContext || workoutAudioContext.state === "closed") {
+          workoutAudioContext = new AudioCtx();
+        }
+        if (workoutAudioContext.state === "suspended" && typeof workoutAudioContext.resume === "function") {
+          workoutAudioContext.resume().catch(() => {});
+        }
+        const ctx = workoutAudioContext;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(659.25, ctx.currentTime);
+        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.5);
+      }
+    } catch (e) {}
+  }
+
+  clearTimeout(restTimerHideTimeout);
+  restTimerHideTimeout = setTimeout(() => {
+    const restBar = document.getElementById("workoutRestTimerBar");
+    if (restBar && restTimeRemaining <= 0) restBar.style.display = "none";
+  }, 3000);
+}
+
+// Exercise Picker UI
+function openExercisePicker(mode = "add", targetIndex = null) {
+  exercisePickerMode = mode;
+  exercisePickerTargetIndex = targetIndex;
+
+  const modal = document.getElementById("workoutExercisePickerModal");
+  const title = document.getElementById("workoutPickerTitle");
+  const searchInput = document.getElementById("workoutExerciseSearch");
+  if (!modal) return;
+
+  if (title) {
+    if (mode === "replace") title.textContent = "Replace Exercise";
+    else if (mode === "routine") title.textContent = "Add to Routine";
+    else title.textContent = "Add Exercise";
+  }
+  if (searchInput) {
+    searchInput.value = "";
+  }
+
+  // Reset chips to "all"
+  document.querySelectorAll("#workoutPickerChips .workout-chip").forEach((chip) => {
+    if (chip.getAttribute("data-muscle") === "all") chip.classList.add("active");
+    else chip.classList.remove("active");
+  });
+
+  renderExercisePickerList("", "all");
+  modal.hidden = false;
+  setTimeout(() => searchInput?.focus(), 100);
+}
+
+function openExercisePickerForReplace(exIndex) {
+  openExercisePicker("replace", exIndex);
+}
+
+function renderExercisePickerList(searchTerm = "", muscleFilter = "all") {
+  const listEl = document.getElementById("workoutExercisePickerList");
+  const customWrap = document.getElementById("workoutPickerCustomWrap");
+  const customTerm = document.getElementById("customExerciseSearchTerm");
+  if (!listEl) return;
+
+  const term = searchTerm.trim().toLowerCase();
+  listEl.innerHTML = "";
+
+  const allExercises = getCombinedExerciseLibrary();
+  const favs = getWorkoutFavorites();
+
+  const filtered = allExercises.filter((ex) => {
+    const matchesMuscle = muscleFilter === "all" || ex.muscle.toLowerCase() === muscleFilter.toLowerCase();
+    const matchesSearch = !term || ex.name.toLowerCase().includes(term) || ex.muscle.toLowerCase().includes(term);
+    return matchesMuscle && matchesSearch;
+  });
+
+  // Sort: Favorites first, Custom next, then alphabetical
+  filtered.sort((a, b) => {
+    const aFav = favs.includes(a.name) ? 1 : 0;
+    const bFav = favs.includes(b.name) ? 1 : 0;
+    if (aFav !== bFav) return bFav - aFav;
+    const aCust = a.isCustom ? 1 : 0;
+    const bCust = b.isCustom ? 1 : 0;
+    if (aCust !== bCust) return bCust - aCust;
+    return a.name.localeCompare(b.name);
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `
+      <p style="text-align:center; padding:1.5rem; color:var(--text-secondary); font-size:0.875rem;">
+        No exercise matched "${escapeHtml(searchTerm)}".
+      </p>
+    `;
+  } else {
+    const favSet = new Set(favs);
+    const pickerFrag = document.createDocumentFragment();
+    filtered.forEach((ex) => {
+      const isFav = favSet.has(ex.name);
+      const item = document.createElement("div");
+      item.className = "workout-picker-item";
+      item.setAttribute("role", "button");
+      item.setAttribute("tabindex", "0");
+      item.innerHTML = `
+        <span class="workout-picker-item-name">${isFav ? '⭐ ' : ''}${escapeHtml(ex.name)}${ex.isCustom ? ' <span style="font-size:10px; color:var(--warning); font-weight:700;">[Custom]</span>' : ''}</span>
+        <div style="display:flex; gap:4px; align-items:center;">
+          <span class="workout-picker-item-muscle">${escapeHtml(ex.muscle)}</span>
+          ${ex.equipment ? `<span class="workout-picker-item-muscle" style="color:var(--text-muted);">${escapeHtml(ex.equipment)}</span>` : ''}
+        </div>
+      `;
+      item.onclick = () => selectExerciseFromPicker(ex.name, ex.muscle, ex.equipment);
+      item.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectExerciseFromPicker(ex.name, ex.muscle, ex.equipment);
+        }
+      };
+      pickerFrag.appendChild(item);
+    });
+    listEl.appendChild(pickerFrag);
+  }
+
+  // Show custom option if search has text
+  if (customWrap && customTerm) {
+    if (term.length > 0) {
+      customWrap.style.display = "block";
+      customTerm.textContent = searchTerm.trim();
+    } else {
+      customWrap.style.display = "none";
+    }
+  }
+}
+
+function selectExerciseFromPicker(name, muscle, equipment) {
+  const modal = document.getElementById("workoutExercisePickerModal");
+  if (modal) modal.hidden = true;
+
+  if (exercisePickerMode === "routine") {
+    addExerciseToCurrentRoutine(name, muscle, equipment);
+    return;
+  }
+
+  if (!activeWorkout) return;
+
+  if (exercisePickerMode === "replace" && exercisePickerTargetIndex !== null) {
+    const target = activeWorkout.exercises[exercisePickerTargetIndex];
+    if (target) {
+      target.name = name;
+      target.muscle = muscle || target.muscle;
+    }
+  } else {
+    activeWorkout.exercises.push({
+      id: "ex_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6),
+      name: name,
+      muscle: muscle || "Other",
+      note: "",
+      showNote: false,
+      targetSets: 3,
+      targetReps: 10,
+      sets: [
+        { setNum: 1, type: "Normal", weight: "", reps: "", targetReps: 10, done: false },
+        { setNum: 2, type: "Normal", weight: "", reps: "", targetReps: 10, done: false },
+        { setNum: 3, type: "Normal", weight: "", reps: "", targetReps: 10, done: false }
+      ]
+    });
+  }
+
+  autoSaveActiveWorkout();
+  renderActiveExerciseCards();
+  updateActiveVolumeDisplay();
+}
+
+// Finish workout flow
+function handleFinishWorkoutClick() {
+  if (!activeWorkout) return;
+  syncActiveWorkoutInputsFromDOM();
+
+  // Check for unchecked sets
+  let totalSets = 0;
+  let doneSets = 0;
+  activeWorkout.exercises.forEach((ex) => {
+    (ex.sets || []).forEach((s) => {
+      totalSets++;
+      if (s.done) doneSets++;
+    });
+  });
+
+  const uncheckedCount = totalSets - doneSets;
+  if (uncheckedCount > 0) {
+    const confirmModal = document.getElementById("workoutFinishConfirmModal");
+    const confirmMsg = document.getElementById("workoutFinishConfirmMsg");
+    if (confirmMsg) {
+      confirmMsg.textContent = `You have ${uncheckedCount} unfinished set(s). Unchecked sets will be excluded from volume and PRs. Finish workout now?`;
+    }
+    if (confirmModal) {
+      confirmModal.hidden = false;
+      return;
+    }
+  }
+
+  proceedWithFinishWorkout();
+}
+
+function proceedWithFinishWorkout() {
+  const finishConfirmModal = document.getElementById("workoutFinishConfirmModal");
+  if (finishConfirmModal) finishConfirmModal.hidden = true;
+
+  if (!activeWorkout) return;
+  syncActiveWorkoutInputsFromDOM();
+
+  const endMs = Date.now();
+  const startMs =
+    activeWorkout.startTime && !isNaN(activeWorkout.startTime) && activeWorkout.startTime <= endMs
+      ? activeWorkout.startTime
+      : endMs;
+  const durationSeconds = Math.max(1, Math.floor((endMs - startMs) / 1000));
+
+  // PR store snapshot (for identifying new PRs achieved in this session)
+  const workoutPrs = workoutSafeGetJSON("workout_prs", {}) || {};
+
+  const savedExercises = [];
+  const prsAchieved = [];
+  let totalDoneSets = 0;
+
+  (activeWorkout.exercises || []).forEach((ex) => {
+    const allSets = (ex.sets || []).map((s, idx) => ({
+      setNum: s.setNum || idx + 1,
+      weight: Math.max(0, parseFloat(s.weight) || 0),
+      reps: Math.max(0, parseFloat(s.reps) || 0),
+      type: s.type || "Normal",
+      done: !!s.done
+    }));
+
+    const doneSets = allSets.filter((s) => s.done);
+    totalDoneSets += doneSets.length;
+
+    let topWeight = 0;
+    let topReps = 0;
+    let maxWeight = 0;
+    let max1RM = 0;
+
+    doneSets.forEach((s) => {
+      const wt = s.weight;
+      const reps = s.reps;
+      const isWarmup = String(s.type || "").toLowerCase() === "warm-up";
+      if (!isWarmup && (wt > topWeight || (wt === topWeight && reps > topReps))) {
+        topWeight = wt;
+        topReps = reps;
+      }
+      // Warm-up sets excluded from PRs
+      if (!isWarmup && wt > 0) {
+        if (wt > maxWeight) maxWeight = wt;
+        const est1RM = reps > 0 ? wt * (1 + reps / 30) : wt;
+        if (est1RM > max1RM) max1RM = est1RM;
+      }
+    });
+
+    // Fallback topWeight/topReps if only warm-up sets were done
+    if (topWeight === 0 && topReps === 0 && doneSets.length > 0) {
+      doneSets.forEach((s) => {
+        if (s.weight > topWeight || (s.weight === topWeight && s.reps > topReps)) {
+          topWeight = s.weight;
+          topReps = s.reps;
+        }
+      });
+    }
+
+    const prevPr = workoutPrs[ex.name] || {};
+    const prevBestWeight = prevPr.bestWeight || 0;
+    const prevBest1RM = prevPr.best1RM || 0;
+
+    let isNewPR = false;
+    let prReason = "";
+
+    if (maxWeight > 0) {
+      if (maxWeight > prevBestWeight && max1RM > prevBest1RM && prevBestWeight > 0) {
+        isNewPR = true;
+        prReason = `+${(maxWeight - prevBestWeight).toFixed(1)}kg & +${(max1RM - prevBest1RM).toFixed(1)}kg 1RM`;
+      } else if (maxWeight > prevBestWeight) {
+        isNewPR = prevBestWeight > 0;
+        prReason = prevBestWeight > 0 ? `+${(maxWeight - prevBestWeight).toFixed(1)}kg` : "Baseline recorded";
+      } else if (max1RM > prevBest1RM && max1RM > 0) {
+        isNewPR = prevBest1RM > 0;
+        prReason = prevBest1RM > 0 ? `1RM: ${Math.round(max1RM)}kg` : "Baseline recorded";
+      }
+
+      if (isNewPR) {
+        prsAchieved.push({
+          exercise: ex.name,
+          bestWeight: maxWeight,
+          best1RM: Math.round(max1RM * 10) / 10,
+          reason: prReason
+        });
+      }
+    }
+
+    savedExercises.push({
+      name: ex.name || "Exercise",
+      muscle: ex.muscle || "Other",
+      note: ex.note || "",
+      setsCount: doneSets.length,
+      topWeight: topWeight,
+      topReps: topReps,
+      isNewPR: isNewPR,
+      prReason: prReason,
+      sets: allSets
+    });
+  });
+
+  const totalVolume = computeWorkoutVolumeKg(savedExercises);
+  const estimatedCalories = calculateWorkoutCalories({
+    startTime: startMs,
+    endTime: endMs,
+    durationSeconds: durationSeconds,
+    exercises: savedExercises,
+    totalVolumeKg: totalVolume
+  });
+
+  // Construct saved workout record with real start/end timestamps and every set
+  const savedWorkout = {
+    id: activeWorkout.id || endMs,
+    date: getWorkoutISTYMD(endMs),
+    isoDate: new Date(endMs).toISOString(),
+    startTime: startMs,
+    endTime: endMs,
+    duration: durationSeconds,
+    splitName: activeWorkout.splitName || "Workout",
+    exercises: savedExercises,
+    sets: totalDoneSets,
+    totalVolume: totalVolume,
+    calories: estimatedCalories,
+    estimatedCalories: estimatedCalories,
+    prsAchieved: prsAchieved
+  };
+
+  // Prepend to premiumWorkoutData
+  premiumWorkoutData.unshift(savedWorkout);
+
+  // Clear in-progress workout before recalculating so Dashboard Resume banner hides immediately
+  workoutSafeRemove("workout_active");
+  activeWorkout = null;
+
+  // Recalculate PRs, volume, calories & immediately refresh every screen
+  recalculateAll();
+
+  // Show summary modal
+  showWorkoutSummaryModal(savedWorkout, durationSeconds, totalVolume, totalDoneSets, estimatedCalories);
+}
+
+// Show Workout Complete Summary Modal
+function showWorkoutSummaryModal(workout, durationSeconds, volume, setsDone, calories) {
+  closeActiveWorkoutScreen();
+
+  const modal = document.getElementById("workoutSummaryModal");
+  if (!modal) {
+    renderWorkouts();
+    return;
+  }
+
+  const dateEl = document.getElementById("workoutSummaryDate");
+  const durationEl = document.getElementById("workoutSummaryDuration");
+  const volumeEl = document.getElementById("workoutSummaryVolume");
+  const setsEl = document.getElementById("workoutSummarySets");
+  const caloriesEl = document.getElementById("workoutSummaryCalories");
+  const listEl = document.getElementById("workoutSummaryExercisesList");
+
+  const summaryUnit = getWorkoutWeightUnit();
+  if (dateEl) dateEl.textContent = `${workout.splitName || "Workout"} • ${workout.date || getWorkoutISTYMD(Date.now())}`;
+  if (durationEl) durationEl.textContent = formatWorkoutDuration(durationSeconds);
+  if (volumeEl) volumeEl.textContent = `${formatWorkoutVolumeVal(volume).toLocaleString()} ${summaryUnit}`;
+  if (setsEl) setsEl.textContent = `${setsDone} sets`;
+  if (caloriesEl) caloriesEl.textContent = `${calories} kcal`;
+
+  const prsBox = document.getElementById("workoutSummaryPrsBox");
+  const prsCountEl = document.getElementById("workoutSummaryPrsCount");
+  const prCount = (workout.prsAchieved && Array.isArray(workout.prsAchieved))
+    ? workout.prsAchieved.length
+    : (workout.exercises || []).filter((e) => e.isNewPR).length;
+
+  if (prsBox && prsCountEl) {
+    if (prCount > 0) {
+      prsCountEl.textContent = prCount.toString();
+      prsBox.style.display = "flex";
+    } else {
+      prsBox.style.display = "none";
+    }
+  }
+
+  if (listEl) {
+    listEl.innerHTML = "";
+    const completedExs = (workout.exercises || []).filter((ex) => (ex.setsCount || 0) > 0);
+    if (completedExs.length === 0) {
+      listEl.innerHTML = `<p style="color:var(--text-secondary); text-align:center; padding:0.5rem;">No completed sets recorded.</p>`;
+    } else {
+      completedExs.forEach((ex) => {
+        const item = document.createElement("div");
+        item.className = "workout-summary-item";
+
+        const prBadgeHtml = ex.isNewPR
+          ? `<span class="workout-pr-badge">🔥 New PR!</span>`
+          : "";
+
+        const topSetInfo = ex.topWeight > 0 ? ` • Top: ${formatWorkoutWeightVal(ex.topWeight)}${summaryUnit} × ${ex.topReps}` : "";
+
+        item.innerHTML = `
+          <div>
+            <strong style="color:var(--text); font-size:0.875rem;">${escapeHtml(ex.name)}</strong>
+            ${prBadgeHtml}
+            <small style="display:block; color:var(--text-secondary); font-size:0.75rem;">${ex.setsCount} ${ex.setsCount === 1 ? "set" : "sets"}${topSetInfo}</small>
+          </div>
+        `;
+        listEl.appendChild(item);
+      });
+    }
+  }
+
+  modal.hidden = false;
+}
+
+// Main Render Workouts function
 function renderWorkouts() {
   const logList = document.getElementById("workoutLogList");
   const prsList = document.getElementById("workoutPRsList");
@@ -2123,29 +4336,81 @@ function renderWorkouts() {
   const totalVolumeEl = document.getElementById("workoutTotalVolume");
   const currentWeightInput = document.getElementById("workoutCurrentWeight");
   const goalWeightInput = document.getElementById("workoutGoalWeight");
+  const resumeCard = document.getElementById("workoutResumeCard");
+  const resumeSplitName = document.getElementById("workoutResumeSplitName");
+  const resumeDetails = document.getElementById("workoutResumeDetails");
 
-  // Today's date string for filtering
-  const todayStr = new Date().toLocaleDateString();
-  const todayWorkouts = premiumWorkoutData.filter((w) => w.date === todayStr);
+  const todayYmd = getWorkoutISTYMD(Date.now());
+  lastWorkoutRenderedDayKey = todayYmd;
 
-  // Update Top Cards
-  const todayCals = todayWorkouts.reduce(
-    (sum, w) => sum + (w.calories || 0),
-    0,
-  );
-  if (todayCalsEl) todayCalsEl.textContent = todayCals.toFixed(0) + " kcal";
+  // 1. Check & Render Resume Card if unfinished workout exists
+  const rawSavedActive = workoutSafeGetJSON("workout_active", null);
+  const savedActive = rawSavedActive && typeof rawSavedActive === "object" && Array.isArray(rawSavedActive.exercises)
+    ? rawSavedActive
+    : null;
 
-  const totalVolume = premiumWorkoutData.reduce(
-    (sum, w) => sum + (w.sets || 0) * (w.reps || 0) * (w.weight || 0),
-    0,
-  );
-  if (totalVolumeEl) totalVolumeEl.textContent = totalVolume.toFixed(0) + " kg";
+  if (savedActive && resumeCard) {
+    if (!savedActive.startTime || isNaN(savedActive.startTime)) savedActive.startTime = Date.now();
+    activeWorkout = savedActive;
+    resumeCard.style.display = "block";
+    if (resumeSplitName) {
+      resumeSplitName.textContent = savedActive.splitName || "Active Workout";
+    }
+    if (resumeDetails) {
+      const exCount = savedActive.exercises.length;
+      const elapsedMin = Math.max(0, Math.floor((Date.now() - savedActive.startTime) / 60000));
+      resumeDetails.textContent = `In progress • ${exCount} ${exCount === 1 ? "exercise" : "exercises"} • ${elapsedMin < 1 ? "< 1 min" : elapsedMin + " min"} elapsed`;
+    }
+  } else if (resumeCard) {
+    resumeCard.style.display = "none";
+  }
 
-  // Calculate Streak (simple calculation based on unique days)
-  const uniqueDays = new Set(premiumWorkoutData.map((w) => w.date)).size;
-  if (streakEl) streakEl.textContent = uniqueDays + " Days";
+  // 2-4. Cached dashboard metrics (Today's workouts/calories, Total Volume, Streak)
+  ensureWorkoutCacheFresh(todayYmd);
+  if (!workoutDerivedCache.dashboardMetrics) {
+    const todayWorkoutsList = [];
+    let todayCalsSum = 0;
+    let totalVolSum = 0;
+    premiumWorkoutData.forEach((w) => {
+      const ts = getWorkoutTimestampSafe(w);
+      if (ts > 0 && getWorkoutISTYMD(ts) === todayYmd) {
+        todayWorkoutsList.push(w);
+        todayCalsSum += parseFloat(w.calories || w.estimatedCalories) || 0;
+      }
+      if (typeof w.totalVolume === "number" && !isNaN(w.totalVolume)) {
+        totalVolSum += w.totalVolume;
+      } else if (w.exercises && Array.isArray(w.exercises)) {
+        let vol = 0;
+        w.exercises.forEach((ex) => {
+          (ex.sets || []).forEach((s) => {
+            if (s.done !== false && s.type !== "Warm-up") {
+              vol += (parseFloat(s.weight) || 0) * (parseInt(s.reps) || 0);
+            }
+          });
+        });
+        totalVolSum += vol;
+      } else {
+        totalVolSum += (w.sets || 0) * (w.reps || 0) * (w.weight || 0);
+      }
+    });
+    workoutDerivedCache.dashboardMetrics = {
+      todayWorkouts: todayWorkoutsList,
+      todayCals: todayCalsSum,
+      totalVolume: totalVolSum,
+      streak: calculateWorkoutStreak(premiumWorkoutData)
+    };
+  }
+  const { todayWorkouts, todayCals, totalVolume, streak } = workoutDerivedCache.dashboardMetrics;
 
-  // Render Today's Log
+  if (todayCalsEl) todayCalsEl.textContent = Math.round(todayCals) + " kcal";
+  const currentUnit = getWorkoutWeightUnit();
+  const totalVolumeLabelEl = document.getElementById("workoutTotalVolumeLabel");
+  if (totalVolumeLabelEl) totalVolumeLabelEl.textContent = `Total Volume (${currentUnit})`;
+  const displayVol = formatWorkoutVolumeVal(totalVolume);
+  if (totalVolumeEl) totalVolumeEl.textContent = displayVol.toLocaleString() + " " + currentUnit;
+  if (streakEl) streakEl.textContent = `${streak} ${streak === 1 ? "Day" : "Days"}`;
+
+  // 5. Render Today's Log (safe rendering with fallbacks — never shows undefined or NaN)
   if (logList) {
     logList.innerHTML = "";
     if (todayWorkouts.length === 0) {
@@ -2153,71 +4418,128 @@ function renderWorkouts() {
         '<p style="color:var(--text-secondary); text-align:center; padding:1rem;">No exercises logged today.</p>';
     } else {
       todayWorkouts.forEach((w) => {
-        const div = document.createElement("div");
-        div.className = "stat-card";
-        div.style.cssText =
-          "display:flex; justify-content:space-between; align-items:center;";
-        div.innerHTML = `
-          <div>
-            <strong style="color:var(--text);">${w.name}</strong>
-            <small style="display:block; color:var(--text-secondary);">${w.sets} sets × ${w.reps} reps${w.weight > 0 ? ` @ ${w.weight}kg` : ""}</small>
-          </div>
-          <div style="display:flex; align-items:center; gap:12px;">
-            <span style="font-weight:600; color:var(--streak);">${Math.round(w.calories)} kcal</span>
-            <button class="btn btn--ghost btn--sm" onclick="deletePremiumWorkout(${w.id})">🗑️</button>
-          </div>
-        `;
-        logList.appendChild(div);
-      });
-    }
-  }
+        const cardDiv = document.createElement("div");
+        cardDiv.className = "stat-card";
+        cardDiv.style.cssText = "display:flex; flex-direction:column; gap:8px; padding: 12px;";
 
-  // Render PRs
-  if (prsList) {
-    prsList.innerHTML = "";
-    const prMap = {};
-    premiumWorkoutData.forEach((w) => {
-      if (w.weight > 0) {
-        if (!prMap[w.name] || w.weight > prMap[w.name]) {
-          prMap[w.name] = w.weight;
+        const safeSplitName =
+          (w.splitName && String(w.splitName) !== "undefined" ? String(w.splitName) : "") ||
+          (w.name && String(w.name) !== "undefined" ? String(w.name) : "") ||
+          "Workout";
+        const workoutCals = Math.max(0, Math.round(parseFloat(w.calories || w.estimatedCalories) || 0));
+        const durationMin = w.duration ? Math.max(1, Math.round((parseFloat(w.duration) || 0) / 60)) : 0;
+        const durationText = durationMin > 0 ? `${durationMin} min • ` : "";
+        const workoutVol = formatWorkoutVolumeVal(parseFloat(w.totalVolume) || 0);
+        const safeIdAttr = escapeHtml(String(w.id));
+
+        const exercisesList = Array.isArray(w.exercises) ? w.exercises : [];
+        let exercisesHtml = "";
+
+        if (exercisesList.length > 0) {
+          exercisesList.forEach((ex) => {
+            if (!ex || typeof ex !== "object") return;
+            const exName =
+              ex.name && String(ex.name).trim() && String(ex.name) !== "undefined"
+                ? String(ex.name).trim()
+                : "Exercise";
+            const doneSets = Array.isArray(ex.sets)
+              ? ex.sets.filter((s) => s && s.done === true)
+              : [];
+            const setCount = doneSets.length;
+
+            let topWeight = 0;
+            let topReps = 0;
+            doneSets.forEach((s) => {
+              const isWarmup = String(s.type || "").toLowerCase() === "warm-up";
+              const wt = Math.max(0, parseFloat(s.weight) || 0);
+              const r = Math.max(0, parseFloat(s.reps) || 0);
+              if (!isWarmup && (wt > topWeight || (wt === topWeight && r > topReps))) {
+                topWeight = wt;
+                topReps = r;
+              }
+            });
+            if (topWeight === 0 && topReps === 0 && doneSets.length > 0) {
+              doneSets.forEach((s) => {
+                const wt = Math.max(0, parseFloat(s.weight) || 0);
+                const r = Math.max(0, parseFloat(s.reps) || 0);
+                if (wt > topWeight || (wt === topWeight && r > topReps)) {
+                  topWeight = wt;
+                  topReps = r;
+                }
+              });
+            }
+
+            let detailText = `${setCount} ${setCount === 1 ? "set" : "sets"}`;
+            if (topWeight > 0 && topReps > 0) {
+              detailText += `, top set ${formatWorkoutWeightVal(topWeight)} ${currentUnit} × ${Math.round(topReps)}`;
+            } else if (topWeight > 0) {
+              detailText += `, top set ${formatWorkoutWeightVal(topWeight)} ${currentUnit}`;
+            } else if (topReps > 0) {
+              detailText += `, top set ${Math.round(topReps)} reps`;
+            }
+
+            exercisesHtml += `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:0.875rem; flex-wrap:wrap;">
+                <span style="color:var(--text); font-weight:600;">${escapeHtml(exName)}:</span>
+                <span style="color:var(--text-secondary); font-size:0.8125rem;">${detailText}</span>
+              </div>
+            `;
+          });
+        } else {
+          exercisesHtml = `<div style="font-size:0.8125rem; color:var(--text-secondary);">0 completed sets recorded</div>`;
         }
-      }
-    });
-    const prKeys = Object.keys(prMap);
-    if (prKeys.length === 0) {
-      prsList.innerHTML =
-        '<p style="color:var(--text-secondary); text-align:center; padding:1rem;">No personal records yet. Add weights to your exercises.</p>';
-    } else {
-      prKeys.forEach((name) => {
-        const div = document.createElement("div");
-        div.className = "stat-card";
-        div.style.cssText =
-          "display:flex; justify-content:space-between; align-items:center;";
-        div.innerHTML = `
-          <div><strong style="color:var(--text);">${name}</strong></div>
-          <div style="font-weight:700; color:var(--primary);">${prMap[name]} kg</div>
+
+        cardDiv.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-light); padding-bottom:6px; gap:8px;">
+            <div>
+              <strong style="color:var(--text); font-size:0.9375rem;">${escapeHtml(safeSplitName)}</strong>
+              <small style="display:block; color:var(--text-muted); font-size:0.75rem;">${durationText}${workoutCals} kcal • Vol: ${workoutVol.toLocaleString()} ${currentUnit}</small>
+            </div>
+            <button type="button" class="btn btn--ghost btn--sm" onclick="deletePremiumWorkout('${safeIdAttr}')" title="Delete workout" aria-label="Delete workout ${escapeHtml(safeSplitName)}" style="min-width:44px; min-height:44px; padding:4px 8px;">🗑️</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:4px; padding-top:2px;">
+            ${exercisesHtml}
+          </div>
         `;
-        prsList.appendChild(div);
+        logList.appendChild(cardDiv);
       });
     }
   }
 
-  // Populate Body Metrics
-  if (currentWeightInput && workoutBodyMetrics.currentWeight !== null)
-    currentWeightInput.value = workoutBodyMetrics.currentWeight;
-  if (goalWeightInput && workoutBodyMetrics.goalWeight !== null)
-    goalWeightInput.value = workoutBodyMetrics.goalWeight;
+  // 6. Integration: Today's Routine Banner & Start Bottom Sheet
+  renderTodayRoutineChip();
+  renderStartWorkoutBottomSheet();
 
-  renderCalorieChart();
+  // 7. Render Routines, Library & PRs tabs
+  renderRoutinesList();
+  renderPRsList();
+  renderExerciseLibraryList();
+
+  // 7. Populate Body Metrics (respecting active unit)
+  if (currentWeightInput && workoutBodyMetrics.currentWeight !== null)
+    currentWeightInput.value = formatWorkoutWeightVal(workoutBodyMetrics.currentWeight);
+  if (goalWeightInput && workoutBodyMetrics.goalWeight !== null)
+    goalWeightInput.value = formatWorkoutWeightVal(workoutBodyMetrics.goalWeight);
+
+  // Smart Features Integration: Plateau / Deload Alerts & Muscle Recovery Map
+  if (typeof WorkoutSmart !== "undefined" && typeof WorkoutSmart.renderDashboardWidgets === "function") {
+    WorkoutSmart.renderDashboardWidgets(premiumWorkoutData);
+  }
+
+  // Mark analytics tabs dirty and render only if analytics view is visible
+  workoutAnalyticsDirty = { stats: true, history: true, body: true };
+  const analyticsView = document.getElementById("view-workout-analytics");
+  if (analyticsView && analyticsView.style.display !== "none" && analyticsView.classList.contains("active")) {
+    renderWorkoutAnalytics();
+  }
 }
 
 function deletePremiumWorkout(id) {
-  premiumWorkoutData = premiumWorkoutData.filter((w) => w.id !== id);
-  localStorage.setItem(
-    "lifeflow_premium_workouts",
-    JSON.stringify(premiumWorkoutData),
-  );
-  renderWorkouts();
+  const target = premiumWorkoutData.find((w) => String(w.id) === String(id));
+  const label = target ? (target.splitName || target.name || "this workout") : "this workout";
+  if (!confirm(`Delete "${label}"?`)) return;
+  premiumWorkoutData = premiumWorkoutData.filter((w) => String(w.id) !== String(id));
+  recalculateAll();
 }
 
 function renderCalorieChart() {
@@ -2225,23 +4547,42 @@ function renderCalorieChart() {
   if (!chartEl) return;
   chartEl.innerHTML = "";
 
-  const last7Days = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    last7Days.push(d.toLocaleDateString());
+  const nowMs = Date.now();
+  const todayKey = getWorkoutISTYMD(nowMs);
+  ensureWorkoutCacheFresh(todayKey);
+
+  let dayCals;
+  let maxCal = 0;
+  if (workoutDerivedCache.calorieChart7d) {
+    dayCals = workoutDerivedCache.calorieChart7d.dayCals;
+    maxCal = workoutDerivedCache.calorieChart7d.maxCal;
+  } else {
+    const calsByYmd = new Map();
+    const last7Days = [];
+    for (let i = 6; i >= 0; i--) {
+      const parts = getWorkoutISTParts(nowMs - i * 86400000);
+      last7Days.push({ ymd: parts.ymd, label: `${parts.day}/${parts.month}` });
+      calsByYmd.set(parts.ymd, 0);
+    }
+
+    premiumWorkoutData.forEach((w) => {
+      const ts = getWorkoutTimestampSafe(w);
+      if (ts <= 0) return;
+      const ymd = getWorkoutISTYMD(ts);
+      if (calsByYmd.has(ymd)) {
+        calsByYmd.set(ymd, calsByYmd.get(ymd) + (parseFloat(w.calories || w.estimatedCalories) || 0));
+      }
+    });
+
+    dayCals = last7Days.map((d) => {
+      const cals = calsByYmd.get(d.ymd) || 0;
+      if (cals > maxCal) maxCal = cals;
+      return { label: d.label, cals };
+    });
+    workoutDerivedCache.calorieChart7d = { dayCals, maxCal };
   }
 
-  let maxCal = 0;
-  const dayCals = last7Days.map((dateStr) => {
-    const cals = premiumWorkoutData
-      .filter((w) => w.date === dateStr)
-      .reduce((sum, w) => sum + (w.calories || 0), 0);
-    if (cals > maxCal) maxCal = cals;
-    return { dateStr, cals };
-  });
-
-  if (maxCal === 0) maxCal = 100; // prevent div by zero
+  if (maxCal === 0) maxCal = 100;
 
   dayCals.forEach((day) => {
     const height = (day.cals / maxCal) * 100;
@@ -2251,102 +4592,2767 @@ function renderCalorieChart() {
     barWrap.innerHTML = `
       <div style="font-size:10px; color:var(--text-secondary);">${Math.round(day.cals)}</div>
       <div style="width:100%; background:var(--primary); border-radius:4px 4px 0 0; height:${height}%; min-height:4px;"></div>
-      <div style="font-size:10px; color:var(--text-secondary);">${day.dateStr.split("/")[0]}/${day.dateStr.split("/")[1]}</div>
+      <div style="font-size:10px; color:var(--text-secondary);">${day.label}</div>
     `;
     chartEl.appendChild(barWrap);
   });
 }
 
-// Ensure event listeners are attached only once or safely
-const attachWorkoutListeners = () => {
-  const modal = document.getElementById("workoutModalOverlay");
+// --- WORKOUT ANALYTICS & TRANSFORMATION MODULE FUNCTIONS ---
 
-  document.getElementById("btnStartWorkout")?.addEventListener("click", () => {
-    if (modal) modal.hidden = false;
+let currentAnalyticsTab = "stats"; // 'stats' | 'history' | 'body'
+const _initWorkoutIST = getWorkoutISTParts(Date.now());
+let calendarCurrentYear = _initWorkoutIST.year;
+let calendarCurrentMonth = _initWorkoutIST.month - 1; // 0-11
+let calendarSelectedDate = null; // YYYY-MM-DD or null
+
+let exerciseProgressMetric = "topWeight"; // 'topWeight' | 'est1RM' | 'volume'
+let exerciseProgressRange = "3M"; // '1M' | '3M' | 'ALL'
+let exerciseProgressSelected = "";
+
+let muscleSplitTimeframe = "week"; // 'week' | 'month'
+let weightTrendRange = "3M"; // '1M' | '3M' | 'ALL'
+let measurementGraphType = "chest"; // 'chest' | 'shoulders' | 'arms' | 'waist' | 'thighs'
+
+let currentEditingHistoryWorkout = null;
+
+// Tab Switcher for Analytics (Stats | History | Body)
+function switchWorkoutAnalyticsTab(tabName) {
+  currentAnalyticsTab = tabName;
+  document.querySelectorAll("#workoutAnalyticsTabsBar .workout-tab-btn").forEach((btn) => {
+    const isAct = btn.getAttribute("data-tab") === tabName;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-selected", String(isAct));
   });
 
-  document.getElementById("btnCancelWorkout")?.addEventListener("click", () => {
-    if (modal) modal.hidden = true;
-  });
+  const statsPanel = document.getElementById("workoutAnalyticsPanelStats");
+  const historyPanel = document.getElementById("workoutAnalyticsPanelHistory");
+  const bodyPanel = document.getElementById("workoutAnalyticsPanelBody");
 
-  document.getElementById("btnSaveWorkout")?.addEventListener("click", () => {
-    const name = document.getElementById("workoutInputName").value.trim();
-    const sets =
-      parseInt(document.getElementById("workoutInputSets").value) || 0;
-    const reps =
-      parseInt(document.getElementById("workoutInputReps").value) || 0;
-    const weightInput = document.getElementById("workoutInputWeight").value;
-    const weight = parseFloat(weightInput) || 0;
+  if (statsPanel) statsPanel.style.display = tabName === "stats" ? "block" : "none";
+  if (historyPanel) historyPanel.style.display = tabName === "history" ? "block" : "none";
+  if (bodyPanel) bodyPanel.style.display = tabName === "body" ? "block" : "none";
 
-    if (!name || sets <= 0 || reps <= 0) {
-      alert("Please enter valid exercise name, sets, and reps.");
-      return;
+  renderWorkoutAnalytics();
+}
+
+// Main Analytics Render Function
+function renderWorkoutAnalytics() {
+  if (currentAnalyticsTab === "stats") {
+    renderWorkoutStatsTab();
+  } else if (currentAnalyticsTab === "history") {
+    renderWorkoutHistoryTab();
+  } else if (currentAnalyticsTab === "body") {
+    renderWorkoutBodyTab();
+  }
+}
+
+// Single Shared Recalculation & Refresh Function (Finish, Edit, Delete, Import, Body Weight update, Startup)
+function recalculateAll() {
+  // 1. Safely migrate any legacy/malformed entries without deleting saved workouts
+  migrateWorkoutDataSafely();
+
+  // 2. Recalculate duration, totalVolume (done working sets only), sets count, top sets, and calories
+  premiumWorkoutData.forEach((w) => {
+    if (w.startTime && w.endTime && w.endTime > w.startTime) {
+      w.duration = Math.max(1, Math.floor((w.endTime - w.startTime) / 1000));
     }
-
-    let calories = 0;
-    if (weightInput !== "" && weight > 0) {
-      calories = sets * reps * weight * 0.03;
+    let doneSets = 0;
+    if (Array.isArray(w.exercises)) {
+      w.exercises.forEach((ex) => {
+        let topWt = 0;
+        let topReps = 0;
+        let exDone = 0;
+        (ex.sets || []).forEach((s) => {
+          if (s && s.done === true) {
+            exDone++;
+            doneSets++;
+            const wt = Math.max(0, parseFloat(s.weight) || 0);
+            const r = Math.max(0, parseFloat(s.reps) || 0);
+            const isWarmup = String(s.type || "").toLowerCase() === "warm-up";
+            if (!isWarmup && (wt > topWt || (wt === topWt && r > topReps))) {
+              topWt = wt;
+              topReps = r;
+            }
+          }
+        });
+        if (topWt === 0 && topReps === 0 && exDone > 0) {
+          (ex.sets || []).forEach((s) => {
+            if (s && s.done === true) {
+              const wt = Math.max(0, parseFloat(s.weight) || 0);
+              const r = Math.max(0, parseFloat(s.reps) || 0);
+              if (wt > topWt || (wt === topWt && r > topReps)) {
+                topWt = wt;
+                topReps = r;
+              }
+            }
+          });
+        }
+        ex.topWeight = topWt;
+        ex.topReps = topReps;
+        ex.setsCount = exDone;
+      });
+      w.totalVolume = computeWorkoutVolumeKg(w.exercises);
+      w.sets = doneSets;
     } else {
-      calories = sets * reps * 0.5;
+      w.totalVolume = 0;
+      w.sets = 0;
     }
 
-    premiumWorkoutData.push({
-      id: Date.now(),
-      date: new Date().toLocaleDateString(),
-      name,
-      sets,
-      reps,
-      weight,
-      calories,
+    const recalcCals = calculateWorkoutCalories(w);
+    w.calories = recalcCals;
+    w.estimatedCalories = recalcCals;
+  });
+
+  workoutSafeSetJSON("lifeflow_premium_workouts", premiumWorkoutData);
+
+  // 3. Rebuild workout_prs completely from scratch (DONE working sets only, ignoring Warm-up)
+  const rebuiltPrs = {};
+  const sorted = [...premiumWorkoutData].sort((a, b) => getWorkoutTimestampSafe(a) - getWorkoutTimestampSafe(b));
+
+  sorted.forEach((w) => {
+    const wTime = getWorkoutTimestampSafe(w) || Date.now();
+    const wDate = w.date || getWorkoutISTYMD(wTime);
+    if (Array.isArray(w.exercises)) {
+      w.exercises.forEach((ex) => {
+        (ex.sets || []).forEach((s) => {
+          const isWarmup = String(s.type || "").toLowerCase() === "warm-up";
+          if (s && s.done === true && !isWarmup) {
+            const wt = parseFloat(s.weight) || 0;
+            const r = parseFloat(s.reps) || 0;
+            if (wt > 0) {
+              const est1RM = r > 0 ? Math.round(wt * (1 + r / 30) * 10) / 10 : wt;
+              if (!rebuiltPrs[ex.name]) {
+                rebuiltPrs[ex.name] = {
+                  bestWeight: wt,
+                  best1RM: est1RM,
+                  date: wDate,
+                  achievedAt: wTime
+                };
+              } else {
+                const current = rebuiltPrs[ex.name];
+                let changed = false;
+                if (wt > current.bestWeight) {
+                  current.bestWeight = wt;
+                  current.date = wDate;
+                  current.achievedAt = wTime;
+                  changed = true;
+                }
+                if (est1RM > current.best1RM) {
+                  current.best1RM = est1RM;
+                  if (!changed) {
+                    current.date = wDate;
+                    current.achievedAt = wTime;
+                  }
+                }
+              }
+            }
+          }
+        });
+      });
+    }
+  });
+
+  workoutSafeSetJSON("workout_prs", rebuiltPrs);
+  bumpWorkoutRevision();
+
+  // 4. Immediately refresh every Workout screen so all views stay in sync without reload
+  renderWorkouts();
+  renderWorkoutStatsTab();
+  renderWorkoutHistoryTab();
+  renderWorkoutBodyTab();
+}
+
+function rebuildWorkoutDerivedData() {
+  return recalculateAll();
+}
+window.recalculateAll = recalculateAll;
+window.rebuildWorkoutDerivedData = recalculateAll;
+
+function getCachedStatsSummary() {
+  const todayKey = getWorkoutISTYMD(Date.now());
+  if (
+    workoutDerivedCache.revision === workoutDataRevision &&
+    workoutDerivedCache.dayKey === todayKey &&
+    workoutDerivedCache.statsSummary
+  ) {
+    return workoutDerivedCache.statsSummary;
+  }
+
+  const todayParts = getWorkoutISTParts(Date.now());
+  const weekStartMs = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day - todayParts.weekdayIdx, 0, 0, 0, 0) - WORKOUT_IST_OFFSET_MS;
+
+  let totalVol = 0;
+  let thisWeekCount = 0;
+  let totalSec = 0;
+  const exerciseSet = new Set();
+
+  premiumWorkoutData.forEach((w) => {
+    totalVol += typeof w.totalVolume === "number" ? w.totalVolume : 0;
+    totalSec += parseInt(w.duration, 10) || 0;
+    const t = getWorkoutTimestampSafe(w);
+    if (t >= weekStartMs) thisWeekCount++;
+    (w.exercises || []).forEach((ex) => {
+      if (ex && ex.name) exerciseSet.add(ex.name);
+    });
+  });
+
+  const totalCount = premiumWorkoutData.length;
+  const summary = {
+    totalCount,
+    totalVolKg: totalVol,
+    thisWeekCount,
+    avgMin: totalCount > 0 ? Math.round(totalSec / totalCount / 60) : 0,
+    exerciseNames: Array.from(exerciseSet).sort()
+  };
+
+  if (workoutDerivedCache.revision !== workoutDataRevision || workoutDerivedCache.dayKey !== todayKey) {
+    workoutDerivedCache.revision = workoutDataRevision;
+    workoutDerivedCache.dayKey = todayKey;
+    workoutDerivedCache.weeklyVolume = null;
+  }
+  workoutDerivedCache.statsSummary = summary;
+  return summary;
+}
+
+// 1. STATS TAB
+function renderWorkoutStatsTab() {
+  workoutAnalyticsDirty.stats = false;
+  const emptyState = document.getElementById("workoutStatsEmptyState");
+  const totalWorkoutsEl = document.getElementById("statTotalWorkouts");
+  const totalVolumeEl = document.getElementById("statTotalVolume");
+  const thisWeekEl = document.getElementById("statThisWeekWorkouts");
+  const avgDurationEl = document.getElementById("statAvgDuration");
+
+  const summary = getCachedStatsSummary();
+  const unit = getWorkoutWeightUnit();
+
+  if (emptyState) {
+    emptyState.style.display = summary.totalCount === 0 ? "block" : "none";
+  }
+
+  if (totalWorkoutsEl) totalWorkoutsEl.textContent = summary.totalCount;
+  if (totalVolumeEl) totalVolumeEl.textContent = formatWorkoutVolumeVal(summary.totalVolKg).toLocaleString() + " " + unit;
+  if (thisWeekEl) thisWeekEl.textContent = summary.thisWeekCount;
+  if (avgDurationEl) avgDurationEl.textContent = summary.avgMin > 0 ? `${summary.avgMin} min` : "0 min";
+
+  renderCalorieChart();
+  renderWeeklyVolumeChart();
+  renderExerciseProgressSection();
+  renderMuscleSplitSection();
+}
+
+// Weekly Volume (Last 8 Weeks) Bar Chart (cached)
+function renderWeeklyVolumeChart() {
+  const chartEl = document.getElementById("workoutWeeklyVolumeChart");
+  const avgEl = document.getElementById("statWeeklyVolumeAvg");
+  if (!chartEl) return;
+  chartEl.innerHTML = "";
+
+  const todayKey = getWorkoutISTYMD(Date.now());
+  let weeks;
+  if (
+    workoutDerivedCache.revision === workoutDataRevision &&
+    workoutDerivedCache.dayKey === todayKey &&
+    workoutDerivedCache.weeklyVolume
+  ) {
+    weeks = workoutDerivedCache.weeklyVolume;
+  } else {
+    const todayParts = getWorkoutISTParts(Date.now());
+    const currentWeekMondayMs = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day - todayParts.weekdayIdx, 0, 0, 0, 0) - WORKOUT_IST_OFFSET_MS;
+    weeks = [];
+    for (let i = 7; i >= 0; i--) {
+      const start = currentWeekMondayMs - i * 7 * 86400000;
+      const end = start + 7 * 86400000 - 1;
+      const label = i === 0 ? "Now" : `W-${i}`;
+      weeks.push({ start, end, label, volume: 0 });
+    }
+
+    premiumWorkoutData.forEach((w) => {
+      const t = getWorkoutTimestampSafe(w);
+      const vol = typeof w.totalVolume === "number" ? w.totalVolume : 0;
+      for (let wk of weeks) {
+        if (t >= wk.start && t <= wk.end) {
+          wk.volume += vol;
+          break;
+        }
+      }
     });
 
-    localStorage.setItem(
-      "lifeflow_premium_workouts",
-      JSON.stringify(premiumWorkoutData),
-    );
+    workoutDerivedCache.revision = workoutDataRevision;
+    workoutDerivedCache.dayKey = todayKey;
+    workoutDerivedCache.weeklyVolume = weeks;
+  }
 
-    // Clear inputs
-    document.getElementById("workoutInputName").value = "";
-    document.getElementById("workoutInputSets").value = "";
-    document.getElementById("workoutInputReps").value = "";
-    document.getElementById("workoutInputWeight").value = "";
+  const unit = getWorkoutWeightUnit();
+  const displayWeeks = weeks.map((wk) => ({
+    label: wk.label,
+    volume: formatWorkoutVolumeVal(wk.volume)
+  }));
 
+  const maxVol = Math.max(...displayWeeks.map((w) => w.volume), 100);
+  const totalVol = displayWeeks.reduce((sum, w) => sum + w.volume, 0);
+  const avgVol = Math.round(totalVol / displayWeeks.length);
+
+  if (avgEl) {
+    avgEl.textContent = avgVol > 0 ? `Avg: ${avgVol.toLocaleString()} ${unit}/wk` : "";
+  }
+
+  displayWeeks.forEach((wk) => {
+    const height = Math.max(4, (wk.volume / maxVol) * 100);
+    const barWrap = document.createElement("div");
+    barWrap.style.cssText =
+      "display:flex; flex-direction:column; align-items:center; gap:4px; height:100%; justify-content:flex-end; width:10%;";
+    const volLabel = wk.volume >= 1000 ? `${(wk.volume / 1000).toFixed(1)}k` : (wk.volume > 0 ? Math.round(wk.volume) : "0");
+    barWrap.innerHTML = `
+      <div style="font-size:9px; color:var(--text-secondary);">${volLabel}</div>
+      <div style="width:100%; background:var(--primary); border-radius:4px 4px 0 0; height:${height}%; min-height:4px;" title="${wk.label}: ${wk.volume.toLocaleString()} ${unit}"></div>
+      <div style="font-size:9px; color:var(--text-secondary);">${wk.label}</div>
+    `;
+    chartEl.appendChild(barWrap);
+  });
+}
+
+// Per-Exercise Progress Section
+function renderExerciseProgressSection() {
+  const selectEl = document.getElementById("workoutProgressExerciseSelect");
+  const chartContainer = document.getElementById("workoutProgressChartContainer");
+  const latestValEl = document.getElementById("workoutProgressLatestVal");
+  const deltaEl = document.getElementById("workoutProgressDelta");
+
+  if (!selectEl || !chartContainer) return;
+
+  const exerciseNames = getCachedStatsSummary().exerciseNames;
+
+  // Populate dropdown
+  const prevVal = exerciseProgressSelected || selectEl.value;
+  selectEl.innerHTML = "";
+
+  if (exerciseNames.length === 0) {
+    selectEl.innerHTML = '<option value="">No exercises with logged data</option>';
+    if (latestValEl) latestValEl.textContent = "—";
+    if (deltaEl) deltaEl.textContent = "";
+    chartContainer.innerHTML = `
+      <div style="height:140px; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-size:0.8125rem;">
+        Log a workout to view exercise progress.
+      </div>
+    `;
+    return;
+  }
+
+  exerciseNames.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    selectEl.appendChild(opt);
+  });
+
+  if (exerciseNames.includes(prevVal)) {
+    selectEl.value = prevVal;
+    exerciseProgressSelected = prevVal;
+  } else {
+    selectEl.value = exerciseNames[0];
+    exerciseProgressSelected = exerciseNames[0];
+  }
+
+  // Extract data points for selected exercise
+  const cutoffDays = exerciseProgressRange === "1M" ? 30 : (exerciseProgressRange === "3M" ? 90 : 3650);
+  const cutoffTime = Date.now() - cutoffDays * 86400000;
+
+  const points = [];
+
+  premiumWorkoutData.forEach((w) => {
+    const t = getWorkoutTimestampSafe(w);
+    if (t < cutoffTime) return;
+
+    const matchEx = (w.exercises || []).find((e) => e.name.toLowerCase() === exerciseProgressSelected.toLowerCase());
+    if (!matchEx) return;
+
+    let val = 0;
+    if (exerciseProgressMetric === "topWeight") {
+      val = matchEx.topWeight || 0;
+      if (!val && matchEx.sets) {
+        matchEx.sets.forEach((s) => {
+          const wt = parseFloat(s.weight) || 0;
+          if (wt > val) val = wt;
+        });
+      }
+    } else if (exerciseProgressMetric === "est1RM") {
+      let max1RM = 0;
+      (matchEx.sets || []).forEach((s) => {
+        if (s.type !== "Warm-up") {
+          const wt = parseFloat(s.weight) || 0;
+          const r = parseInt(s.reps) || 0;
+          const est = r > 0 ? wt * (1 + r / 30) : wt;
+          if (est > max1RM) max1RM = est;
+        }
+      });
+      val = Math.round(max1RM * 10) / 10;
+    } else if (exerciseProgressMetric === "volume") {
+      let exVol = 0;
+      (matchEx.sets || []).forEach((s) => {
+        if (s.type !== "Warm-up") {
+          exVol += (parseFloat(s.weight) || 0) * (parseInt(s.reps) || 0);
+        }
+      });
+      val = Math.round(exVol);
+    }
+
+    if (val > 0) {
+      const p = getWorkoutISTParts(t);
+      const dStr = `${p.day}/${p.month}`;
+      const convertedVal = exerciseProgressMetric === "volume" ? formatWorkoutVolumeVal(val) : formatWorkoutWeightVal(val);
+      points.push({ date: dStr, val: convertedVal, timestamp: t });
+    }
+  });
+
+  // Sort ascending by time
+  points.sort((a, b) => a.timestamp - b.timestamp);
+
+  const unit = getWorkoutWeightUnit();
+  if (points.length === 0) {
+    if (latestValEl) latestValEl.textContent = "—";
+    if (deltaEl) deltaEl.textContent = "";
+    chartContainer.innerHTML = `
+      <div style="height:140px; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-size:0.8125rem;">
+        No data logged for "${escapeHtml(exerciseProgressSelected)}" in this period.
+      </div>
+    `;
+    return;
+  }
+
+  // Summary values
+  const latest = points[points.length - 1].val;
+  const first = points[0].val;
+  const delta = Math.round((latest - first) * 10) / 10;
+
+  if (latestValEl) {
+    latestValEl.textContent = `${latest} ${exerciseProgressMetric === "volume" ? unit + " vol" : unit}`;
+  }
+
+  if (deltaEl) {
+    if (points.length === 1) {
+      deltaEl.textContent = "First logged record";
+      deltaEl.style.color = "var(--text-secondary)";
+    } else if (delta > 0) {
+      deltaEl.textContent = `+${delta} ${unit}`;
+      deltaEl.style.color = "var(--primary)";
+    } else if (delta < 0) {
+      deltaEl.textContent = `${delta} ${unit}`;
+      deltaEl.style.color = "var(--streak)";
+    } else {
+      deltaEl.textContent = `0 ${unit} (no change)`;
+      deltaEl.style.color = "var(--text-secondary)";
+    }
+  }
+
+  chartContainer.innerHTML = generateSvgLineChart(points, 340, 160, unit);
+}
+
+// Muscle Split Section (Horizontal progress bars)
+function renderMuscleSplitSection() {
+  const container = document.getElementById("workoutMuscleSplitBars");
+  if (!container) return;
+  container.innerHTML = "";
+
+  const todayParts = getWorkoutISTParts(Date.now());
+  ensureWorkoutCacheFresh(todayParts.ymd);
+  let cachedSplit = workoutDerivedCache.muscleSplit[muscleSplitTimeframe];
+  if (!cachedSplit) {
+    let cutoff = 0;
+    if (muscleSplitTimeframe === "week") {
+      cutoff = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day - todayParts.weekdayIdx, 0, 0, 0, 0) - WORKOUT_IST_OFFSET_MS;
+    } else {
+      cutoff = Date.UTC(todayParts.year, todayParts.month - 1, 1, 0, 0, 0, 0) - WORKOUT_IST_OFFSET_MS;
+    }
+
+    const muscleCounts = {
+      Chest: 0,
+      Back: 0,
+      Shoulders: 0,
+      Biceps: 0,
+      Triceps: 0,
+      Legs: 0,
+      Core: 0,
+      Other: 0
+    };
+
+    let totalSetsCalc = 0;
+
+    premiumWorkoutData.forEach((w) => {
+      const t = getWorkoutTimestampSafe(w);
+      if (t < cutoff) return;
+
+      (w.exercises || []).forEach((ex) => {
+        let m = ex.muscle;
+        if (!m || m === "Other") {
+          const found = WORKOUT_DB_MAP.get((ex.name || "").toLowerCase());
+          m = found ? found.muscle : "Other";
+        }
+        if (!Object.prototype.hasOwnProperty.call(muscleCounts, m)) {
+          if (m === "Arms") m = "Biceps";
+          else m = "Other";
+        }
+
+        const setsDone = (ex.sets || []).filter((s) => s.done !== false && s.type !== "Warm-up").length;
+        muscleCounts[m] += setsDone;
+        totalSetsCalc += setsDone;
+      });
+    });
+
+    cachedSplit = {
+      totalSets: totalSetsCalc,
+      sortedMuscles: Object.entries(muscleCounts)
+        .filter(([_, count]) => count > 0)
+        .sort((a, b) => b[1] - a[1])
+    };
+    workoutDerivedCache.muscleSplit[muscleSplitTimeframe] = cachedSplit;
+  }
+
+  const totalSets = cachedSplit.totalSets;
+  const sortedMuscles = cachedSplit.sortedMuscles;
+
+  if (sortedMuscles.length === 0) {
+    container.innerHTML = `
+      <p style="color:var(--text-secondary); text-align:center; padding:1.25rem; font-size:0.875rem;">
+        No completed sets recorded ${muscleSplitTimeframe === "week" ? "this week" : "this month"}.
+      </p>
+    `;
+    return;
+  }
+
+  sortedMuscles.forEach(([muscle, count]) => {
+    const pct = totalSets > 0 ? Math.round((count / totalSets) * 100) : 0;
+    const row = document.createElement("div");
+    row.className = "workout-muscle-bar-row";
+    row.innerHTML = `
+      <div class="workout-muscle-bar-header">
+        <strong style="color:var(--text); font-size:0.8125rem;">${escapeHtml(muscle)}</strong>
+        <span style="color:var(--text-secondary); font-size:0.75rem;">${count} sets • ${pct}%</span>
+      </div>
+      <div class="workout-muscle-bar-track">
+        <div class="workout-muscle-bar-fill" style="width: ${pct}%;"></div>
+      </div>
+    `;
+    container.appendChild(row);
+  });
+}
+
+// 2. HISTORY TAB
+function renderWorkoutHistoryTab() {
+  workoutAnalyticsDirty.history = false;
+  renderHistoryCalendar();
+  renderHistoryWorkoutsList();
+}
+
+// Month Calendar
+function renderHistoryCalendar() {
+  const grid = document.getElementById("workoutCalendarGrid");
+  const title = document.getElementById("workoutCalMonthTitle");
+  if (!grid || !title) return;
+
+  const monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  title.textContent = `${monthNames[calendarCurrentMonth]} ${calendarCurrentYear}`;
+  grid.innerHTML = "";
+
+  const firstDay = new Date(calendarCurrentYear, calendarCurrentMonth, 1);
+  const lastDay = new Date(calendarCurrentYear, calendarCurrentMonth + 1, 0);
+  const totalDays = lastDay.getDate();
+  const startDayIndex = (firstDay.getDay() + 6) % 7; // Mon=0, Sun=6
+
+  // Previous month filler days
+  const prevMonthLastDay = new Date(calendarCurrentYear, calendarCurrentMonth, 0).getDate();
+  for (let i = startDayIndex - 1; i >= 0; i--) {
+    const cell = document.createElement("div");
+    cell.className = "workout-cal-cell is-other-month";
+    cell.textContent = prevMonthLastDay - i;
+    grid.appendChild(cell);
+  }
+
+  // Workouts set for this month (IST)
+  const workoutDaysMap = new Map();
+  premiumWorkoutData.forEach((w) => {
+    const ts = getWorkoutTimestampSafe(w);
+    if (ts > 0) {
+      const parts = getWorkoutISTParts(ts);
+      if (parts.year === calendarCurrentYear && parts.month - 1 === calendarCurrentMonth) {
+        workoutDaysMap.set(parts.day, (workoutDaysMap.get(parts.day) || 0) + 1);
+      }
+    }
+  });
+
+  const todayParts = getWorkoutISTParts(Date.now());
+  const isCurrentMonth = todayParts.year === calendarCurrentYear && todayParts.month - 1 === calendarCurrentMonth;
+
+  for (let day = 1; day <= totalDays; day++) {
+    const cell = document.createElement("button");
+    cell.type = "button";
+    cell.className = "workout-cal-cell";
+    cell.style.border = "none";
+    cell.style.background = "transparent";
+    cell.textContent = day;
+
+    if (isCurrentMonth && todayParts.day === day) {
+      cell.classList.add("is-today");
+    }
+
+    if (workoutDaysMap.has(day)) {
+      const dot = document.createElement("div");
+      dot.className = "workout-cal-dot";
+      cell.appendChild(dot);
+    }
+
+    const dateKey = `${calendarCurrentYear}-${String(calendarCurrentMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    cell.setAttribute("aria-label", `Filter workouts on ${dateKey}${workoutDaysMap.has(day) ? ", has workouts" : ""}`);
+    if (calendarSelectedDate === dateKey) {
+      cell.classList.add("is-selected");
+    }
+
+    cell.addEventListener("click", () => {
+      workoutHistoryVisibleCount = 25;
+      if (calendarSelectedDate === dateKey) {
+        calendarSelectedDate = null;
+      } else {
+        calendarSelectedDate = dateKey;
+      }
+      renderWorkoutHistoryTab();
+    });
+
+    grid.appendChild(cell);
+  }
+
+  // Active filter bar
+  const filterBar = document.getElementById("workoutCalActiveFilter");
+  const filterText = document.getElementById("workoutCalFilterText");
+  if (filterBar && filterText) {
+    if (calendarSelectedDate) {
+      filterBar.style.display = "flex";
+      filterText.textContent = `Filtered to ${calendarSelectedDate}`;
+    } else {
+      filterBar.style.display = "none";
+    }
+  }
+}
+
+// History Workouts List
+let workoutHistoryVisibleCount = 25;
+
+function renderHistoryWorkoutsList() {
+  const container = document.getElementById("workoutHistoryList");
+  const countEl = document.getElementById("workoutHistoryCount");
+  const emptyState = document.getElementById("workoutHistoryEmptyState");
+
+  if (!container) return;
+  container.innerHTML = "";
+
+  let list = getCachedSortedWorkouts();
+
+  if (calendarSelectedDate) {
+    list = list.filter((w) => {
+      const ts = getWorkoutTimestampSafe(w);
+      return ts > 0 && getWorkoutISTYMD(ts) === calendarSelectedDate;
+    });
+  }
+
+  if (countEl) {
+    countEl.textContent = `${list.length} ${list.length === 1 ? "workout" : "workouts"}`;
+  }
+
+  if (list.length === 0) {
+    if (emptyState) emptyState.style.display = "block";
+    return;
+  } else {
+    if (emptyState) emptyState.style.display = "none";
+  }
+
+  const unit = getWorkoutWeightUnit();
+  const visibleList = list.slice(0, workoutHistoryVisibleCount);
+  const frag = document.createDocumentFragment();
+
+  visibleList.forEach((w) => {
+    const card = document.createElement("div");
+    card.className = "workout-history-card";
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+
+    const hasPR = (w.prsAchieved && w.prsAchieved.length > 0) || (w.exercises || []).some((e) => e.isNewPR);
+    const durationMin = w.duration ? Math.round(w.duration / 60) : 0;
+    const vol = formatWorkoutVolumeVal(w.totalVolume || 0);
+    const setCount = typeof w.sets === "number" ? w.sets : (w.exercises || []).reduce((sum, e) => sum + (e.sets || []).filter((s) => s && s.done === true).length, 0);
+    const cals = Math.max(0, Math.round(parseFloat(w.calories || w.estimatedCalories) || 0));
+
+    const exSummary = (w.exercises || [])
+      .map((e) => `${e.name || "Exercise"} (${(e.sets || []).filter((s) => s && s.done === true).length})`)
+      .slice(0, 4)
+      .join(", ");
+
+    card.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong style="color:var(--text); font-size:0.9375rem;">${escapeHtml(w.splitName || "Workout")}</strong>
+          <small style="display:block; color:var(--text-secondary); font-size:0.75rem;">${escapeHtml(w.date || "Past Session")}</small>
+        </div>
+        ${hasPR ? '<span class="workout-history-badge-pr">🏆 PR</span>' : ''}
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; font-size:0.75rem; color:var(--text-secondary); padding-top:2px;">
+        <span><i class="fa-solid fa-clock" style="color:var(--primary); margin-right:3px;"></i>${durationMin} min</span>
+        <span><i class="fa-solid fa-weight-hanging" style="color:var(--primary); margin-right:3px;"></i>${vol.toLocaleString()} ${unit}</span>
+        <span><i class="fa-solid fa-layer-group" style="color:var(--primary); margin-right:3px;"></i>${setCount} sets</span>
+        <span><i class="fa-solid fa-fire" style="color:var(--primary); margin-right:3px;"></i>${cals} kcal</span>
+      </div>
+      ${exSummary ? `<div style="font-size:0.75rem; color:var(--text-muted); border-top:1px solid var(--border-light); padding-top:4px;">${escapeHtml(exSummary)}</div>` : ''}
+    `;
+
+    card.addEventListener("click", () => openHistoryWorkoutDetail(w.id));
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openHistoryWorkoutDetail(w.id);
+      }
+    });
+    frag.appendChild(card);
+  });
+
+  container.appendChild(frag);
+
+  if (list.length > visibleList.length) {
+    const loadMoreBtn = document.createElement("button");
+    loadMoreBtn.type = "button";
+    loadMoreBtn.className = "btn btn--secondary";
+    loadMoreBtn.style.cssText = "width: 100%; min-height: 44px; margin-top: 0.5rem; font-weight: 700;";
+    loadMoreBtn.textContent = `Load More Workouts (${list.length - visibleList.length} remaining)`;
+    loadMoreBtn.onclick = () => {
+      workoutHistoryVisibleCount += 25;
+      renderHistoryWorkoutsList();
+    };
+    container.appendChild(loadMoreBtn);
+  }
+}
+
+// Open Workout History Detail / Edit Screen
+function openHistoryWorkoutDetail(workoutId) {
+  const modal = document.getElementById("workoutHistoryDetailModal");
+  if (!modal) return;
+
+  const found = premiumWorkoutData.find((w) => w.id === workoutId);
+  if (!found) return;
+
+  // Deep clone to allow safe editing
+  currentEditingHistoryWorkout = JSON.parse(JSON.stringify(found));
+
+  const splitInput = document.getElementById("historyDetailSplitName");
+  const dateEl = document.getElementById("historyDetailDate");
+  const durEl = document.getElementById("historyDetailDuration");
+  const volEl = document.getElementById("historyDetailVolume");
+  const setsEl = document.getElementById("historyDetailSets");
+  const calEl = document.getElementById("historyDetailCalories");
+  const prsContainer = document.getElementById("historyDetailPrsBadgeContainer");
+
+  const detailUnit = getWorkoutWeightUnit();
+  if (splitInput) splitInput.value = currentEditingHistoryWorkout.splitName || "Workout";
+  if (dateEl) dateEl.textContent = currentEditingHistoryWorkout.date || "";
+  if (durEl) durEl.textContent = `${Math.round((currentEditingHistoryWorkout.duration || 0) / 60)} min`;
+  if (volEl) volEl.textContent = `${formatWorkoutVolumeVal(currentEditingHistoryWorkout.totalVolume || 0).toLocaleString()} ${detailUnit}`;
+  if (setsEl) setsEl.textContent = currentEditingHistoryWorkout.sets || 0;
+  if (calEl) calEl.textContent = `${Math.round(currentEditingHistoryWorkout.calories || currentEditingHistoryWorkout.estimatedCalories || 0)} kcal`;
+
+  if (prsContainer) {
+    if (currentEditingHistoryWorkout.prsAchieved && currentEditingHistoryWorkout.prsAchieved.length > 0) {
+      prsContainer.style.display = "block";
+      prsContainer.innerHTML = `
+        <div style="background:rgba(225,29,72,0.1); border:1px solid var(--primary); border-radius:var(--radius-xs); padding:8px 10px; font-size:0.75rem;">
+          <strong style="color:var(--primary);">🏆 PRs Achieved:</strong>
+          <span style="color:var(--text); margin-left:4px;">
+            ${currentEditingHistoryWorkout.prsAchieved.map((p) => `${escapeHtml(p.exercise)} (${formatWorkoutWeightVal(p.bestWeight)}${detailUnit})`).join(", ")}
+          </span>
+        </div>
+      `;
+    } else {
+      prsContainer.style.display = "none";
+    }
+  }
+
+  renderHistoryDetailExercises();
+  modal.hidden = false;
+}
+
+// Render Exercises in History Detail Modal
+function renderHistoryDetailExercises() {
+  const container = document.getElementById("historyDetailExercisesList");
+  if (!container || !currentEditingHistoryWorkout) return;
+  container.innerHTML = "";
+
+  (currentEditingHistoryWorkout.exercises || []).forEach((ex, exIdx) => {
+    const exCard = document.createElement("div");
+    exCard.className = "stat-card";
+    exCard.style.cssText = "padding:12px; display:flex; flex-direction:column; gap:8px;";
+
+    let setsRowsHtml = "";
+    (ex.sets || []).forEach((set, sIdx) => {
+      setsRowsHtml += `
+        <div style="display:flex; align-items:center; gap:6px; font-size:0.75rem;">
+          <span style="width:20px; color:var(--text-secondary); font-weight:700;">#${sIdx + 1}</span>
+          <select class="input" aria-label="Set ${sIdx + 1} type" style="padding:4px 6px; min-height:44px; font-size:0.75rem; width:84px;" onchange="updateHistorySetType(${exIdx}, ${sIdx}, this.value)">
+            <option value="Normal" ${set.type === "Normal" || !set.type ? "selected" : ""}>Normal</option>
+            <option value="Warm-up" ${set.type === "Warm-up" ? "selected" : ""}>Warm-up</option>
+            <option value="Drop" ${set.type === "Drop" || set.type === "Drop set" ? "selected" : ""}>Drop</option>
+            <option value="Failure" ${set.type === "Failure" ? "selected" : ""}>Failure</option>
+          </select>
+          <div style="display:flex; align-items:center; gap:3px; flex:1;">
+            <input type="number" step="any" min="0" max="11000" class="input" aria-label="Set ${sIdx + 1} weight" style="padding:4px 6px; min-height:44px; font-size:0.8125rem; width:100%; text-align:center;" value="${formatWorkoutWeightVal(set.weight || 0)}" onchange="updateHistorySetWeight(${exIdx}, ${sIdx}, this.value, this)" />
+            <span style="color:var(--text-muted); font-size:0.6875rem;">${getWorkoutWeightUnit()}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:3px; flex:1;">
+            <input type="number" step="1" min="0" max="1000" class="input" aria-label="Set ${sIdx + 1} reps" style="padding:4px 6px; min-height:44px; font-size:0.8125rem; width:100%; text-align:center;" value="${set.reps || 0}" onchange="updateHistorySetReps(${exIdx}, ${sIdx}, this.value, this)" />
+            <span style="color:var(--text-muted); font-size:0.6875rem;">reps</span>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" style="min-height:44px; min-width:44px; padding:0; color:var(--danger);" onclick="deleteHistorySet(${exIdx}, ${sIdx})" title="Delete set" aria-label="Delete set ${sIdx + 1}">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </div>
+      `;
+    });
+
+    exCard.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-light); padding-bottom:6px;">
+        <strong style="color:var(--text); font-size:0.875rem;">${escapeHtml(ex.name)}</strong>
+        <button type="button" class="btn btn--ghost btn--sm" style="min-height:44px; font-size:0.75rem; color:var(--primary); padding:2px 8px;" onclick="addHistorySet(${exIdx})">
+          <i class="fa-solid fa-plus"></i> Add Set
+        </button>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        ${setsRowsHtml}
+      </div>
+    `;
+
+    container.appendChild(exCard);
+  });
+}
+
+function updateHistorySetType(exIdx, sIdx, val) {
+  if (currentEditingHistoryWorkout?.exercises?.[exIdx]?.sets?.[sIdx]) {
+    currentEditingHistoryWorkout.exercises[exIdx].sets[sIdx].type = val;
+  }
+}
+
+function updateHistorySetWeight(exIdx, sIdx, val, inputEl = null) {
+  if (currentEditingHistoryWorkout?.exercises?.[exIdx]?.sets?.[sIdx]) {
+    const maxVal = getWorkoutWeightUnit() === "lb" ? 11000 : 5000;
+    const clamped = Math.max(0, Math.min(maxVal, parseFloat(val) || 0));
+    currentEditingHistoryWorkout.exercises[exIdx].sets[sIdx].weight = inputToWorkoutKg(clamped);
+    if (inputEl) inputEl.value = Math.round(clamped * 10) / 10;
+  }
+}
+
+function updateHistorySetReps(exIdx, sIdx, val, inputEl = null) {
+  if (currentEditingHistoryWorkout?.exercises?.[exIdx]?.sets?.[sIdx]) {
+    const clamped = Math.max(0, Math.min(1000, parseInt(val, 10) || 0));
+    currentEditingHistoryWorkout.exercises[exIdx].sets[sIdx].reps = clamped;
+    if (inputEl) inputEl.value = clamped;
+  }
+}
+
+function addHistorySet(exIdx) {
+  if (currentEditingHistoryWorkout?.exercises?.[exIdx]) {
+    const sets = currentEditingHistoryWorkout.exercises[exIdx].sets || [];
+    const last = sets[sets.length - 1];
+    sets.push({
+      weight: last ? last.weight : 20,
+      reps: last ? last.reps : 10,
+      type: "Normal",
+      done: true
+    });
+    currentEditingHistoryWorkout.exercises[exIdx].sets = sets;
+    renderHistoryDetailExercises();
+  }
+}
+
+function deleteHistorySet(exIdx, sIdx) {
+  if (currentEditingHistoryWorkout?.exercises?.[exIdx]?.sets) {
+    currentEditingHistoryWorkout.exercises[exIdx].sets.splice(sIdx, 1);
+    renderHistoryDetailExercises();
+  }
+}
+
+// Save History Workout Edits
+function saveHistoryWorkoutEdit() {
+  if (!currentEditingHistoryWorkout) return;
+
+  const splitInput = document.getElementById("historyDetailSplitName");
+  if (splitInput) {
+    currentEditingHistoryWorkout.splitName = splitInput.value.trim() || "Workout";
+  }
+
+  const idx = premiumWorkoutData.findIndex((w) => w.id === currentEditingHistoryWorkout.id);
+  if (idx >= 0) {
+    premiumWorkoutData[idx] = currentEditingHistoryWorkout;
+    workoutSafeSetJSON("lifeflow_premium_workouts", premiumWorkoutData);
+    bumpWorkoutRevision();
+    rebuildWorkoutDerivedData();
+  }
+
+  const modal = document.getElementById("workoutHistoryDetailModal");
+  if (modal) modal.hidden = true;
+}
+
+// Delete History Workout
+function deleteHistoryWorkout() {
+  if (!currentEditingHistoryWorkout) return;
+  if (confirm(`Are you sure you want to delete this workout (${currentEditingHistoryWorkout.splitName || "Workout"})?`)) {
+    premiumWorkoutData = premiumWorkoutData.filter((w) => w.id !== currentEditingHistoryWorkout.id);
+    workoutSafeSetJSON("lifeflow_premium_workouts", premiumWorkoutData);
+    bumpWorkoutRevision();
+    rebuildWorkoutDerivedData();
+
+    const modal = document.getElementById("workoutHistoryDetailModal");
     if (modal) modal.hidden = true;
+  }
+}
+
+// 3. BODY TAB
+function renderWorkoutBodyTab() {
+  workoutAnalyticsDirty.body = false;
+  renderBodyTransformationSection();
+  renderBodyWeightChart();
+  renderBodyWeightLogList();
+  renderBodyMeasurementsSection();
+  renderMeasurementChart();
+  renderMeasurementsLogList();
+}
+
+// Body Transformation Section
+function renderBodyTransformationSection() {
+  const currentWeightInput = document.getElementById("workoutCurrentWeight");
+  const goalWeightInput = document.getElementById("workoutGoalWeight");
+  const currentLabel = document.getElementById("workoutCurrentWeightLabel");
+  const goalLabel = document.getElementById("workoutGoalWeightLabel");
+  const wordingEl = document.getElementById("workoutGoalWording");
+  const pctEl = document.getElementById("workoutGoalPercentage");
+  const barEl = document.getElementById("workoutGoalProgressBar");
+
+  const unit = getWorkoutWeightUnit();
+  if (currentLabel) currentLabel.textContent = `Current Weight (${unit})`;
+  if (goalLabel) goalLabel.textContent = `Goal Weight (${unit})`;
+
+  const cW = workoutBodyMetrics.currentWeight !== null && !isNaN(workoutBodyMetrics.currentWeight) && workoutBodyMetrics.currentWeight > 0
+    ? workoutBodyMetrics.currentWeight
+    : 59;
+  const gW = workoutBodyMetrics.goalWeight !== null && !isNaN(workoutBodyMetrics.goalWeight) && workoutBodyMetrics.goalWeight > 0
+    ? workoutBodyMetrics.goalWeight
+    : 75;
+
+  if (currentWeightInput && document.activeElement !== currentWeightInput) {
+    currentWeightInput.value = formatWorkoutWeightVal(cW);
+  }
+  if (goalWeightInput && document.activeElement !== goalWeightInput) {
+    goalWeightInput.value = formatWorkoutWeightVal(gW);
+  }
+
+  const weightLog = getBodyWeightLog();
+  const startWeight = weightLog.length > 0 ? weightLog[0].weight : cW;
+
+  const dispCW = formatWorkoutWeightVal(cW);
+  const dispGW = formatWorkoutWeightVal(gW);
+  const diff = Math.abs(dispGW - dispCW);
+  let wording = "";
+  let progressPct = 0;
+
+  if (gW > cW) {
+    wording = `Gain ${diff.toFixed(1)} ${unit} to reach your goal (${dispGW} ${unit})`;
+    if (gW > startWeight) {
+      progressPct = Math.max(0, Math.min(100, Math.round(((cW - startWeight) / (gW - startWeight)) * 100)));
+    } else {
+      progressPct = 0;
+    }
+  } else if (gW < cW) {
+    wording = `Lose ${diff.toFixed(1)} ${unit} to reach your goal (${dispGW} ${unit})`;
+    if (startWeight > gW) {
+      progressPct = Math.max(0, Math.min(100, Math.round(((startWeight - cW) / (startWeight - gW)) * 100)));
+    } else {
+      progressPct = 0;
+    }
+  } else {
+    wording = `Goal reached! Excellent job maintaining ${dispGW} ${unit}!`;
+    progressPct = 100;
+  }
+
+  if (wordingEl) wordingEl.textContent = wording;
+  if (pctEl) pctEl.textContent = `${progressPct}%`;
+  if (barEl) barEl.style.width = `${progressPct}%`;
+}
+
+function saveBodyMetricsFromInputs() {
+  const cWInput = document.getElementById("workoutCurrentWeight");
+  const gWInput = document.getElementById("workoutGoalWeight");
+
+  const rawCW = cWInput ? parseFloat(cWInput.value) : NaN;
+  const rawGW = gWInput ? parseFloat(gWInput.value) : NaN;
+
+  if (isNaN(rawCW) || rawCW <= 0 || rawCW > 1100) {
+    showWorkoutToastFallback("Please enter a valid positive current weight.");
+    cWInput?.focus();
+    return;
+  }
+  if (isNaN(rawGW) || rawGW <= 0 || rawGW > 1100) {
+    showWorkoutToastFallback("Please enter a valid positive goal weight.");
+    gWInput?.focus();
+    return;
+  }
+
+  const cW = inputToWorkoutKg(rawCW);
+  const gW = inputToWorkoutKg(rawGW);
+
+  workoutBodyMetrics.currentWeight = cW;
+  workoutBodyMetrics.goalWeight = gW;
+  workoutSafeSetJSON("lifeflow_workout_metrics", workoutBodyMetrics);
+
+  // Add or update today's entry in body weight log (Asia/Kolkata day key)
+  const todayYmd = getWorkoutISTYMD(Date.now());
+  const todayStr = todayYmd;
+  const log = getBodyWeightLog();
+  const existingIdx = log.findIndex((e) => e.isoDate === todayYmd || getWorkoutISTYMD(e.timestamp || e.date) === todayYmd);
+
+  if (existingIdx >= 0) {
+    log[existingIdx].weight = cW;
+    log[existingIdx].timestamp = Date.now();
+  } else {
+    log.push({
+      id: "bw_" + Date.now(),
+      date: todayStr,
+      isoDate: todayYmd,
+      weight: cW,
+      timestamp: Date.now()
+    });
+  }
+
+  log.sort((a, b) => a.timestamp - b.timestamp);
+  saveBodyWeightLog(log);
+
+  recalculateAll();
+  showWorkoutToastFallback("✅ Body metrics saved!");
+}
+
+// Body Weight Trend SVG Line Chart
+function renderBodyWeightChart() {
+  const container = document.getElementById("workoutWeightChartContainer");
+  if (!container) return;
+
+  const log = getBodyWeightLog();
+  const cutoffDays = weightTrendRange === "1M" ? 30 : (weightTrendRange === "3M" ? 90 : 3650);
+  const cutoffTime = Date.now() - cutoffDays * 86400000;
+  const unit = getWorkoutWeightUnit();
+
+  const points = log
+    .filter((e) => e.timestamp >= cutoffTime && e.weight > 0)
+    .map((e) => {
+      const p = getWorkoutISTParts(e.timestamp || e.isoDate || e.date);
+      return { date: `${p.day}/${p.month}`, val: formatWorkoutWeightVal(e.weight), timestamp: e.timestamp };
+    });
+
+  points.sort((a, b) => a.timestamp - b.timestamp);
+
+  if (points.length === 0) {
+    container.innerHTML = `
+      <div style="height:140px; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-size:0.8125rem;">
+        No weight entries for this timeframe. Tap "Add Entry" to log.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = generateSvgLineChart(points, 340, 160, unit);
+}
+
+// Logged Weights List
+function renderBodyWeightLogList() {
+  const container = document.getElementById("workoutWeightLogList");
+  if (!container) return;
+  container.innerHTML = "";
+
+  const log = getBodyWeightLog();
+  const sorted = [...log].sort((a, b) => b.timestamp - a.timestamp);
+  const unit = getWorkoutWeightUnit();
+
+  if (sorted.length === 0) {
+    container.innerHTML = '<p style="color:var(--text-secondary); text-align:center; font-size:0.75rem; padding:0.5rem;">No weights logged yet.</p>';
+    return;
+  }
+
+  sorted.forEach((item, idx) => {
+    const older = sorted[idx + 1];
+    let deltaText = "";
+    if (older) {
+      const diff = Math.round((formatWorkoutWeightVal(item.weight) - formatWorkoutWeightVal(older.weight)) * 10) / 10;
+      if (diff > 0) deltaText = `<span style="color:var(--primary); font-size:0.6875rem;">(+${diff} ${unit})</span>`;
+      else if (diff < 0) deltaText = `<span style="color:var(--streak); font-size:0.6875rem;">(${diff} ${unit})</span>`;
+    }
+
+    const row = document.createElement("div");
+    row.className = "workout-log-entry-row";
+    row.innerHTML = `
+      <div>
+        <strong style="color:var(--text); font-size:0.875rem;">${formatWorkoutWeightVal(item.weight)} ${unit}</strong>
+        ${deltaText}
+        <small style="display:block; color:var(--text-secondary); font-size:0.6875rem;">${escapeHtml(item.isoDate || item.date)}</small>
+      </div>
+      <button type="button" class="btn btn--ghost btn--sm" style="min-height:44px; min-width:44px; padding:0; color:var(--danger);" onclick="deleteLogWeightEntry('${escapeHtml(item.id)}')" title="Delete entry" aria-label="Delete weight entry">
+        <i class="fa-solid fa-trash"></i>
+      </button>
+    `;
+    container.appendChild(row);
+  });
+}
+
+function deleteLogWeightEntry(id) {
+  let log = getBodyWeightLog();
+  if (confirm("Delete this weight log entry?")) {
+    log = log.filter((item) => item.id !== id);
+    saveBodyWeightLog(log);
+    renderWorkoutBodyTab();
+  }
+}
+
+// Open / Save Log Weight Modal
+function openLogWeightModal() {
+  const modal = document.getElementById("workoutLogWeightModal");
+  const dateInput = document.getElementById("logWeightDateInput");
+  const valInput = document.getElementById("logWeightValueInput");
+  const valLabel = document.getElementById("logWeightValueLabel");
+  const errorEl = document.getElementById("logWeightError");
+
+  const unit = getWorkoutWeightUnit();
+  if (!modal) return;
+  if (valLabel) valLabel.textContent = `Weight (${unit})`;
+  if (dateInput) dateInput.value = getWorkoutISTYMD(Date.now());
+  if (valInput) valInput.value = workoutBodyMetrics.currentWeight ? formatWorkoutWeightVal(workoutBodyMetrics.currentWeight) : "";
+  if (errorEl) errorEl.style.display = "none";
+
+  modal.hidden = false;
+  setTimeout(() => valInput?.focus(), 100);
+}
+
+function saveLogWeightEntry() {
+  const dateInput = document.getElementById("logWeightDateInput");
+  const valInput = document.getElementById("logWeightValueInput");
+  const errorEl = document.getElementById("logWeightError");
+
+  const unit = getWorkoutWeightUnit();
+  const rawWt = valInput ? parseFloat(valInput.value) : NaN;
+  const dateVal = dateInput ? dateInput.value : "";
+
+  if (isNaN(rawWt) || rawWt <= 0 || rawWt > 1100) {
+    if (errorEl) {
+      errorEl.textContent = `Please enter a valid positive weight in ${unit}.`;
+      errorEl.style.display = "block";
+    }
+    valInput?.focus();
+    return;
+  }
+
+  const wt = inputToWorkoutKg(rawWt);
+  if (errorEl) errorEl.style.display = "none";
+
+  const ymd = dateVal || getWorkoutISTYMD(Date.now());
+  const parsedDate = parseWorkoutDateSafely(ymd) || new Date();
+  const dStr = ymd;
+
+  const log = getBodyWeightLog();
+  const existIdx = log.findIndex((e) => e.isoDate === ymd || e.date === dStr);
+
+  if (existIdx >= 0) {
+    log[existIdx].weight = wt;
+    log[existIdx].timestamp = parsedDate.getTime();
+  } else {
+    log.push({
+      id: "bw_" + Date.now(),
+      date: dStr,
+      isoDate: ymd,
+      weight: wt,
+      timestamp: parsedDate.getTime()
+    });
+  }
+
+  log.sort((a, b) => a.timestamp - b.timestamp);
+  saveBodyWeightLog(log);
+
+  // Update current weight if today (IST)
+  if (ymd === getWorkoutISTYMD(Date.now())) {
+    workoutBodyMetrics.currentWeight = wt;
+    workoutSafeSetJSON("lifeflow_workout_metrics", workoutBodyMetrics);
+    recalculateAll();
+  } else {
+    renderWorkoutBodyTab();
+  }
+
+  const modal = document.getElementById("workoutLogWeightModal");
+  if (modal) modal.hidden = true;
+}
+
+// Body Measurements Section
+function renderBodyMeasurementsSection() {
+  const grid = document.getElementById("workoutLatestMeasurementsGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+
+  const measurements = getBodyMeasurements();
+  measurements.sort((a, b) => a.timestamp - b.timestamp);
+
+  const parts = ["chest", "shoulders", "arms", "waist", "thighs"];
+  const labels = {
+    chest: "Chest",
+    shoulders: "Shoulders",
+    arms: "Arms",
+    waist: "Waist",
+    thighs: "Thighs"
+  };
+
+  parts.forEach((part) => {
+    // Find latest and previous entries with this part recorded
+    const entriesWithPart = measurements.filter((m) => typeof m[part] === "number" && m[part] > 0);
+    const latest = entriesWithPart[entriesWithPart.length - 1];
+    const prev = entriesWithPart[entriesWithPart.length - 2];
+
+    let deltaHtml = '<small style="color:var(--text-muted); font-size:0.6875rem;">—</small>';
+    if (latest && prev) {
+      const diff = Math.round((latest[part] - prev[part]) * 10) / 10;
+      if (diff > 0) deltaHtml = `<small style="color:var(--primary); font-size:0.6875rem;">+${diff} cm</small>`;
+      else if (diff < 0) deltaHtml = `<small style="color:var(--streak); font-size:0.6875rem;">${diff} cm</small>`;
+      else deltaHtml = `<small style="color:var(--text-secondary); font-size:0.6875rem;">0 cm</small>`;
+    }
+
+    const card = document.createElement("div");
+    card.className = "workout-measurement-stat-card";
+    card.innerHTML = `
+      <div style="font-size:0.6875rem; color:var(--text-secondary); font-weight:700;">${labels[part]}</div>
+      <strong style="color:var(--text); font-size:0.9375rem; display:block; margin:2px 0;">${latest ? `${latest[part]} cm` : "—"}</strong>
+      ${deltaHtml}
+    `;
+    grid.appendChild(card);
+  });
+}
+
+// Measurement Trend Chart
+function renderMeasurementChart() {
+  const container = document.getElementById("workoutMeasurementChartContainer");
+  if (!container) return;
+
+  const measurements = getBodyMeasurements();
+  measurements.sort((a, b) => a.timestamp - b.timestamp);
+
+  const points = measurements
+    .filter((m) => typeof m[measurementGraphType] === "number" && m[measurementGraphType] > 0)
+    .map((m) => {
+      const p = getWorkoutISTParts(m.timestamp || m.isoDate || m.date);
+      return { date: `${p.day}/${p.month}`, val: m[measurementGraphType], timestamp: m.timestamp };
+    });
+
+  if (points.length === 0) {
+    container.innerHTML = `
+      <div style="height:140px; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-size:0.8125rem;">
+        No measurements logged for this body part. Tap "Log Measurements" to start.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = generateSvgLineChart(points, 340, 160, "cm");
+}
+
+// Past Measurements Log List
+function renderMeasurementsLogList() {
+  const container = document.getElementById("workoutMeasurementsLogList");
+  if (!container) return;
+  container.innerHTML = "";
+
+  const measurements = getBodyMeasurements();
+  const sorted = [...measurements].sort((a, b) => b.timestamp - a.timestamp);
+
+  if (sorted.length === 0) {
+    container.innerHTML = '<p style="color:var(--text-secondary); text-align:center; font-size:0.75rem; padding:0.5rem;">No measurements logged yet.</p>';
+    return;
+  }
+
+  sorted.forEach((item) => {
+    const details = [];
+    if (item.chest) details.push(`Chest: ${item.chest}cm`);
+    if (item.shoulders) details.push(`Shoulders: ${item.shoulders}cm`);
+    if (item.arms) details.push(`Arms: ${item.arms}cm`);
+    if (item.waist) details.push(`Waist: ${item.waist}cm`);
+    if (item.thighs) details.push(`Thighs: ${item.thighs}cm`);
+
+    const row = document.createElement("div");
+    row.className = "workout-log-entry-row";
+    row.innerHTML = `
+      <div>
+        <strong style="color:var(--text); font-size:0.8125rem;">${item.date}</strong>
+        <small style="display:block; color:var(--text-secondary); font-size:0.6875rem;">${details.join(" • ")}</small>
+      </div>
+      <button type="button" class="btn btn--ghost btn--sm" style="min-height:44px; min-width:44px; padding:0; color:var(--danger);" onclick="deleteMeasurementsEntry('${escapeHtml(item.id)}')" title="Delete entry" aria-label="Delete measurement entry">
+        <i class="fa-solid fa-trash"></i>
+      </button>
+    `;
+    container.appendChild(row);
+  });
+}
+
+function deleteMeasurementsEntry(id) {
+  let list = getBodyMeasurements();
+  if (confirm("Delete this measurement entry?")) {
+    list = list.filter((item) => item.id !== id);
+    saveBodyMeasurements(list);
+    renderWorkoutBodyTab();
+  }
+}
+
+// Open / Save Measurements Modal
+function openLogMeasurementsModal() {
+  const modal = document.getElementById("workoutMeasurementsModal");
+  const dateInput = document.getElementById("measurementDateInput");
+  const errorEl = document.getElementById("measurementsError");
+
+  if (!modal) return;
+  if (dateInput) dateInput.value = getWorkoutISTYMD(Date.now());
+  if (errorEl) errorEl.style.display = "none";
+
+  modal.hidden = false;
+}
+
+function saveMeasurementsEntry() {
+  const dateInput = document.getElementById("measurementDateInput");
+  const chestInput = document.getElementById("measureChestInput");
+  const shoulInput = document.getElementById("measureShouldersInput");
+  const armsInput = document.getElementById("measureArmsInput");
+  const waistInput = document.getElementById("measureWaistInput");
+  const thighsInput = document.getElementById("measureThighsInput");
+  const errorEl = document.getElementById("measurementsError");
+
+  const cVal = parseFloat(chestInput?.value);
+  const sVal = parseFloat(shoulInput?.value);
+  const aVal = parseFloat(armsInput?.value);
+  const wVal = parseFloat(waistInput?.value);
+  const tVal = parseFloat(thighsInput?.value);
+
+  const hasAny = [cVal, sVal, aVal, wVal, tVal].some((v) => !isNaN(v) && v > 0);
+  if (!hasAny) {
+    if (errorEl) {
+      errorEl.textContent = "Please enter at least one valid measurement in cm.";
+      errorEl.style.display = "block";
+    }
+    chestInput?.focus();
+    return;
+  }
+
+  if (errorEl) errorEl.style.display = "none";
+
+  const dateVal = dateInput?.value || "";
+  const ymd = dateVal || getWorkoutISTYMD(Date.now());
+  const d = parseWorkoutDateSafely(ymd) || new Date();
+
+  const entry = {
+    id: "m_" + Date.now(),
+    date: ymd,
+    isoDate: ymd,
+    timestamp: d.getTime(),
+    chest: !isNaN(cVal) && cVal > 0 ? cVal : null,
+    shoulders: !isNaN(sVal) && sVal > 0 ? sVal : null,
+    arms: !isNaN(aVal) && aVal > 0 ? aVal : null,
+    waist: !isNaN(wVal) && wVal > 0 ? wVal : null,
+    thighs: !isNaN(tVal) && tVal > 0 ? tVal : null
+  };
+
+  const list = getBodyMeasurements();
+  list.push(entry);
+  list.sort((a, b) => a.timestamp - b.timestamp);
+  saveBodyMeasurements(list);
+
+  renderWorkoutBodyTab();
+
+  const modal = document.getElementById("workoutMeasurementsModal");
+  if (modal) modal.hidden = true;
+}
+
+// Danger Zone: Confirm Reset Modal & Execution
+function openDangerResetModal() {
+  const modal = document.getElementById("workoutResetDangerModal");
+  const input = document.getElementById("resetConfirmTextInput");
+  const btn = document.getElementById("btnConfirmDangerReset");
+
+  if (!modal) return;
+  if (input) input.value = "";
+  if (btn) btn.disabled = true;
+
+  modal.hidden = false;
+  setTimeout(() => input?.focus(), 100);
+}
+
+function executeDangerReset() {
+  // Clear only workout_ keys and premium workout storage
+  const workoutStorageKeys = [
+    "lifeflow_premium_workouts",
+    "lifeflow_workout_metrics",
+    "workout_prs",
+    "workout_active",
+    "workout_routines",
+    "workout_custom_exercises",
+    "workout_favorites",
+    "workout_body_weight_log",
+    "workout_body_measurements",
+    "workout_plateau_dismissed",
+    "workout_deload_dismissed"
+  ];
+  workoutStorageKeys.forEach((key) => workoutSafeRemove(key));
+
+  // Reset in-memory state
+  premiumWorkoutData = [];
+  activeWorkout = null;
+  workoutBodyMetrics = { currentWeight: 59, goalWeight: 75 };
+  userRoutines = getMigratedDefaultRoutines();
+  saveUserRoutines();
+  bumpWorkoutRevision();
+
+  // Fresh initial weight baseline (IST)
+  const todayYmd = getWorkoutISTYMD(Date.now());
+  saveBodyWeightLog([
+    {
+      id: "bw_init",
+      date: todayYmd,
+      isoDate: todayYmd,
+      weight: 59,
+      timestamp: Date.now()
+    }
+  ]);
+
+  const modal = document.getElementById("workoutResetDangerModal");
+  if (modal) modal.hidden = true;
+
+  renderWorkouts();
+  alert("All workout data has been permanently reset.");
+}
+
+// Lightweight Responsive Inline SVG Line Chart Generator
+function generateSvgLineChart(points, width = 340, height = 160, unit = "kg") {
+  if (!points || points.length === 0) {
+    return `<div style="height:${height}px; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-size:0.8125rem;">No data for selected period</div>`;
+  }
+
+  const padLeft = 44;
+  const padRight = 20;
+  const padTop = 18;
+  const padBottom = 26;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  const vals = points.map((p) => p.val);
+  let minV = Math.min(...vals);
+  let maxV = Math.max(...vals);
+
+  if (minV === maxV) {
+    minV = Math.max(0, minV - 5);
+    maxV = maxV + 5;
+  } else {
+    const range = maxV - minV;
+    minV = Math.max(0, Math.floor(minV - range * 0.1));
+    maxV = Math.ceil(maxV + range * 0.1);
+  }
+
+  const vRange = maxV - minV || 1;
+
+  // Single point handling
+  if (points.length === 1) {
+    const cx = padLeft + plotW / 2;
+    const cy = padTop + plotH / 2;
+    return `
+      <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:${height}px; display:block;">
+        <line x1="${padLeft}" y1="${cy}" x2="${width - padRight}" y2="${cy}" stroke="var(--border)" stroke-dasharray="3,3" opacity="0.6" />
+        <text x="${padLeft - 6}" y="${cy + 4}" fill="var(--text-secondary)" font-size="10" text-anchor="end">${points[0].val}</text>
+        <circle cx="${cx}" cy="${cy}" r="5" fill="var(--primary)" stroke="#1a1e29" stroke-width="2" />
+        <text x="${cx}" y="${cy - 10}" fill="var(--text)" font-size="11" font-weight="700" text-anchor="middle">${points[0].val} ${unit}</text>
+        <text x="${cx}" y="${height - 6}" fill="var(--text-secondary)" font-size="10" text-anchor="middle">${points[0].date}</text>
+      </svg>
+    `;
+  }
+
+  const coords = points.map((p, idx) => {
+    const x = padLeft + (idx / (points.length - 1)) * plotW;
+    const y = padTop + plotH - ((p.val - minV) / vRange) * plotH;
+    return { x, y, p };
+  });
+
+  const polylinePoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+
+  const midV = Math.round((minV + maxV) / 2);
+  const midY = padTop + plotH / 2;
+
+  let circlesSvg = "";
+  coords.forEach((c) => {
+    circlesSvg += `
+      <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="var(--primary)" stroke="#1a1e29" stroke-width="2">
+        <title>${c.p.date}: ${c.p.val} ${unit}</title>
+      </circle>
+    `;
+  });
+
+  // X-axis labels (first, mid, last)
+  let xLabels = `<text x="${coords[0].x}" y="${height - 6}" fill="var(--text-secondary)" font-size="9" text-anchor="start">${points[0].date}</text>`;
+  if (points.length > 2) {
+    const midIdx = Math.floor(points.length / 2);
+    xLabels += `<text x="${coords[midIdx].x}" y="${height - 6}" fill="var(--text-secondary)" font-size="9" text-anchor="middle">${points[midIdx].date}</text>`;
+  }
+  xLabels += `<text x="${coords[coords.length - 1].x}" y="${height - 6}" fill="var(--text-secondary)" font-size="9" text-anchor="end">${points[points.length - 1].date}</text>`;
+
+  return `
+    <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:${height}px; display:block;">
+      <line x1="${padLeft}" y1="${padTop}" x2="${width - padRight}" y2="${padTop}" stroke="var(--border)" stroke-dasharray="3,3" opacity="0.6" />
+      <text x="${padLeft - 6}" y="${padTop + 3}" fill="var(--text-secondary)" font-size="9" text-anchor="end">${maxV}</text>
+      
+      <line x1="${padLeft}" y1="${midY}" x2="${width - padRight}" y2="${midY}" stroke="var(--border)" stroke-dasharray="3,3" opacity="0.6" />
+      <text x="${padLeft - 6}" y="${midY + 3}" fill="var(--text-secondary)" font-size="9" text-anchor="end">${midV}</text>
+
+      <line x1="${padLeft}" y1="${padTop + plotH}" x2="${width - padRight}" y2="${padTop + plotH}" stroke="var(--border)" opacity="0.8" />
+      <text x="${padLeft - 6}" y="${padTop + plotH + 3}" fill="var(--text-secondary)" font-size="9" text-anchor="end">${minV}</text>
+
+      <polyline fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polylinePoints}" />
+      ${circlesSvg}
+      ${xLabels}
+    </svg>
+  `;
+}
+
+// --- ROUTINES, EXERCISE LIBRARY & PRS MODULE FUNCTIONS ---
+
+let currentEditingRoutine = null;
+let currentEditingCustomExercise = null;
+
+// Tab Switching (Routines | Exercises | PRs)
+function switchWorkoutTab(tabName) {
+  document.querySelectorAll("#view-workout-routines .workout-tab-btn").forEach((btn) => {
+    const isAct = btn.getAttribute("data-tab") === tabName;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-selected", String(isAct));
+  });
+
+  const routinesPanel = document.getElementById("workoutTabPanelRoutines");
+  const exercisesPanel = document.getElementById("workoutTabPanelExercises");
+  const prsPanel = document.getElementById("workoutTabPanelPRs");
+
+  if (routinesPanel) routinesPanel.style.display = tabName === "routines" ? "block" : "none";
+  if (exercisesPanel) exercisesPanel.style.display = tabName === "exercises" ? "block" : "none";
+  if (prsPanel) prsPanel.style.display = tabName === "prs" ? "block" : "none";
+
+  if (tabName === "routines") renderRoutinesList();
+  else if (tabName === "exercises") renderExerciseLibraryList();
+  else if (tabName === "prs") renderPRsList();
+}
+
+// 1. Dashboard: Today's Routine Banner
+function renderTodayRoutineChip() {
+  const banner = document.getElementById("workoutTodayRoutineBanner");
+  const nameEl = document.getElementById("workoutTodayRoutineName");
+  const startBtn = document.getElementById("btnStartTodayRoutine");
+  if (!banner) return;
+
+  const istDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const todayDay = istDays[getWorkoutISTParts(Date.now()).weekdayIdx];
+
+  const scheduledRoutine = userRoutines.find(
+    (r) => Array.isArray(r.days) && r.days.includes(todayDay)
+  );
+
+  if (scheduledRoutine) {
+    if (nameEl) nameEl.textContent = scheduledRoutine.name;
+    if (startBtn) {
+      startBtn.onclick = () => startNewActiveWorkout(scheduledRoutine.id);
+    }
+    banner.style.display = "block";
+  } else {
+    banner.style.display = "none";
+  }
+}
+
+// 2. Dashboard: Start Workout Bottom Sheet Options
+function renderStartWorkoutBottomSheet() {
+  const container = document.getElementById("workoutStartSheetOptions");
+  if (!container) return;
+  container.innerHTML = "";
+
+  // "Empty Workout" option
+  const emptyBtn = document.createElement("button");
+  emptyBtn.type = "button";
+  emptyBtn.className = "workout-split-option";
+  emptyBtn.setAttribute("data-split", "empty");
+  emptyBtn.innerHTML = `
+    <div class="workout-split-icon">➕</div>
+    <div class="workout-split-text">
+      <strong>Empty Workout</strong>
+      <small>Start from scratch, add exercises as you go</small>
+    </div>
+  `;
+  emptyBtn.onclick = () => {
+    const sheet = document.getElementById("workoutStartBottomSheet");
+    if (sheet) sheet.hidden = true;
+    startNewActiveWorkout("empty");
+  };
+  container.appendChild(emptyBtn);
+
+  // User routines
+  userRoutines.forEach((routine) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "workout-split-option";
+    btn.setAttribute("data-split", routine.id);
+    const count = (routine.exercises || []).length;
+    const meta = routine.muscleGroups || (routine.days && routine.days.length > 0 ? routine.days.join(", ") : "");
+    btn.innerHTML = `
+      <div class="workout-split-icon">🏋️</div>
+      <div class="workout-split-text">
+        <strong>${escapeHtml(routine.name)}</strong>
+        <small>${count} ${count === 1 ? "exercise" : "exercises"}${meta ? " • " + escapeHtml(meta) : ""}</small>
+      </div>
+    `;
+    btn.onclick = () => {
+      const sheet = document.getElementById("workoutStartBottomSheet");
+      if (sheet) sheet.hidden = true;
+      startNewActiveWorkout(routine.id);
+    };
+    container.appendChild(btn);
+  });
+}
+
+// 3. Routines List & Templates
+function renderRoutinesList() {
+  const listEl = document.getElementById("workoutRoutinesList");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+
+  if (userRoutines.length === 0) {
+    listEl.innerHTML = `
+      <div style="text-align:center; padding: 2.25rem 1rem; background: var(--bg-card); border: 1px dashed var(--border); border-radius: var(--radius); margin-bottom: 1.5rem;">
+        <div style="font-size: 2.25rem; margin-bottom: 0.5rem;">📋</div>
+        <h4 style="color: var(--text); font-size: 1.125rem; font-weight: 700; margin-bottom: 0.25rem;">No Saved Routines</h4>
+        <p style="color: var(--text-secondary); font-size: 0.8125rem; max-width: 300px; margin: 0 auto 1.25rem;">
+          Create a new routine or copy one from the templates below to get started.
+        </p>
+        <button type="button" class="btn btn--primary" id="btnEmptyStateNewRoutine" style="min-height: 44px;">
+          + New Routine
+        </button>
+      </div>
+    `;
+    document.getElementById("btnEmptyStateNewRoutine")?.addEventListener("click", () => openRoutineEditor(null));
+    renderTemplatesList();
+    return;
+  }
+
+  userRoutines.forEach((routine) => {
+    const card = document.createElement("div");
+    card.className = "workout-routine-card";
+    const exCount = (routine.exercises || []).length;
+    const daysText = routine.days && routine.days.length > 0 ? routine.days.join(", ") : "No assigned days";
+
+    card.innerHTML = `
+      <div class="workout-routine-card__header">
+        <div>
+          <h4 class="workout-routine-card__title">${escapeHtml(routine.name)}</h4>
+          <small style="color:var(--text-secondary); font-size:0.75rem; display:block; margin-top:2px;">
+            ${routine.muscleGroups ? escapeHtml(routine.muscleGroups) : "Custom Split"}
+          </small>
+        </div>
+        <button type="button" class="btn btn--primary btn--sm routine-start-btn" style="min-height:44px; min-width:64px; padding:0 14px;" title="Start Workout">
+          Start
+        </button>
+      </div>
+      <div class="workout-routine-card__meta">
+        <span class="workout-routine-badge">${exCount} ${exCount === 1 ? "exercise" : "exercises"}</span>
+        <span class="workout-routine-badge workout-routine-badge--days">${escapeHtml(daysText)}</span>
+      </div>
+    `;
+
+    const startBtn = card.querySelector(".routine-start-btn");
+    if (startBtn) {
+      startBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        startNewActiveWorkout(routine.id);
+      });
+    }
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".routine-start-btn")) return;
+      openRoutineEditor(routine);
+    });
+
+    listEl.appendChild(card);
+  });
+
+  renderTemplatesList();
+}
+
+function renderTemplatesList() {
+  const container = document.getElementById("workoutTemplatesList");
+  if (!container) return;
+  container.innerHTML = "";
+
+  WORKOUT_TEMPLATES.forEach((tmpl) => {
+    const item = document.createElement("div");
+    item.className = "workout-template-card";
+    const exNames = tmpl.exercises.map((e) => e.name).slice(0, 3).join(", ") + (tmpl.exercises.length > 3 ? "..." : "");
+    item.innerHTML = `
+      <div class="workout-template-card__info">
+        <strong>${escapeHtml(tmpl.name)} <span style="font-size:0.6875rem; color:var(--primary); font-weight:600;">[${escapeHtml(tmpl.category)}]</span></strong>
+        <small>${tmpl.exercises.length} exercises (${escapeHtml(exNames)})</small>
+      </div>
+      <button type="button" class="btn btn--secondary btn--sm template-use-btn" style="min-height:44px; white-space:nowrap;">
+        Use Template
+      </button>
+    `;
+    item.querySelector(".template-use-btn").onclick = () => copyTemplateToRoutines(tmpl.id);
+    container.appendChild(item);
+  });
+}
+
+function copyTemplateToRoutines(templateId) {
+  const tmpl = WORKOUT_TEMPLATES.find((t) => t.id === templateId);
+  if (!tmpl) return;
+  const newRoutine = {
+    id: "routine_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
+    name: tmpl.name,
+    muscleGroups: tmpl.muscleGroups,
+    days: [...(tmpl.days || [])],
+    exercises: JSON.parse(JSON.stringify(tmpl.exercises))
+  };
+  userRoutines.push(newRoutine);
+  saveUserRoutines();
+  renderRoutinesList();
+  renderStartWorkoutBottomSheet();
+  renderTodayRoutineChip();
+  alert(`Routine "${newRoutine.name}" added to your routines!`);
+}
+
+// 4. Routine Editor UI & Actions
+function openRoutineEditor(routine = null) {
+  currentEditingRoutine = routine
+    ? JSON.parse(JSON.stringify(routine))
+    : {
+        id: "routine_" + Date.now(),
+        name: "",
+        muscleGroups: "",
+        days: [],
+        exercises: [],
+        isNew: true
+      };
+
+  const modal = document.getElementById("workoutRoutineEditorModal");
+  const title = document.getElementById("routineEditorTitle");
+  const nameInput = document.getElementById("routineEditorName");
+  const errorEl = document.getElementById("routineEditorNameError");
+  const deleteBtn = document.getElementById("btnDeleteRoutine");
+
+  if (!modal) return;
+  if (title) title.textContent = routine ? "Edit Routine" : "New Routine";
+  if (nameInput) nameInput.value = currentEditingRoutine.name || "";
+  if (errorEl) errorEl.style.display = "none";
+  if (deleteBtn) deleteBtn.style.display = routine ? "inline-flex" : "none";
+
+  // Set day chips active
+  const activeDays = new Set(currentEditingRoutine.days || []);
+  document.querySelectorAll("#routineEditorDayChips .workout-chip").forEach((chip) => {
+    const day = chip.getAttribute("data-day");
+    if (activeDays.has(day)) chip.classList.add("active");
+    else chip.classList.remove("active");
+  });
+
+  renderRoutineEditorExercises();
+  modal.hidden = false;
+  setTimeout(() => nameInput?.focus(), 100);
+}
+
+function renderRoutineEditorExercises() {
+  const listEl = document.getElementById("routineEditorExercisesList");
+  const labelEl = document.getElementById("routineEditorExercisesLabel");
+  if (!listEl || !currentEditingRoutine) return;
+
+  const count = (currentEditingRoutine.exercises || []).length;
+  if (labelEl) labelEl.textContent = `Exercises (${count})`;
+  listEl.innerHTML = "";
+
+  if (count === 0) {
+    listEl.innerHTML = `
+      <p style="color:var(--text-secondary); text-align:center; padding:1.5rem; font-size:0.8125rem; border:1px dashed var(--border); border-radius:var(--radius-xs);">
+        No exercises added yet. Tap <strong>+ Add Exercise</strong> above to add exercises.
+      </p>
+    `;
+    return;
+  }
+
+  currentEditingRoutine.exercises.forEach((ex, idx) => {
+    const item = document.createElement("div");
+    item.className = "routine-exercise-item";
+    const sets = ex.targetSets || 3;
+    const reps = ex.targetReps || 10;
+
+    item.innerHTML = `
+      <div class="routine-exercise-item__info">
+        <div class="routine-exercise-item__title">${escapeHtml(ex.name)}</div>
+        <div class="routine-exercise-item__targets">
+          <input
+            type="number"
+            min="1"
+            max="20"
+            class="routine-target-input routine-target-sets"
+            value="${sets}"
+            title="Target sets"
+          /> sets ×
+          <input
+            type="number"
+            min="1"
+            max="100"
+            class="routine-target-input routine-target-reps"
+            value="${reps}"
+            title="Target reps"
+          /> reps
+          <span style="color:var(--text-muted); font-size:0.6875rem; margin-left:4px;">(${escapeHtml(ex.muscle || "Other")})</span>
+        </div>
+      </div>
+      <div class="routine-exercise-item__controls">
+        <button type="button" class="routine-icon-btn btn-move-up" title="Move up" aria-label="Move ${escapeHtml(ex.name)} up" ${idx === 0 ? "disabled" : ""}>▲</button>
+        <button type="button" class="routine-icon-btn btn-move-down" title="Move down" aria-label="Move ${escapeHtml(ex.name)} down" ${idx === count - 1 ? "disabled" : ""}>▼</button>
+        <button type="button" class="routine-icon-btn routine-icon-btn--del btn-del-ex" title="Remove exercise" aria-label="Remove ${escapeHtml(ex.name)}">🗑️</button>
+      </div>
+    `;
+
+    item.querySelector(".routine-target-sets").addEventListener("change", (e) => {
+      updateRoutineExerciseTarget(idx, "targetSets", e.target.value);
+    });
+    item.querySelector(".routine-target-reps").addEventListener("change", (e) => {
+      updateRoutineExerciseTarget(idx, "targetReps", e.target.value);
+    });
+    item.querySelector(".btn-move-up").addEventListener("click", () => moveRoutineExercise(idx, -1));
+    item.querySelector(".btn-move-down").addEventListener("click", () => moveRoutineExercise(idx, 1));
+    item.querySelector(".btn-del-ex").addEventListener("click", () => deleteRoutineExercise(idx));
+
+    listEl.appendChild(item);
+  });
+}
+
+function moveRoutineExercise(index, direction) {
+  if (!currentEditingRoutine || !currentEditingRoutine.exercises) return;
+  const targetIndex = index + direction;
+  if (targetIndex < 0 || targetIndex >= currentEditingRoutine.exercises.length) return;
+  const temp = currentEditingRoutine.exercises[index];
+  currentEditingRoutine.exercises[index] = currentEditingRoutine.exercises[targetIndex];
+  currentEditingRoutine.exercises[targetIndex] = temp;
+  renderRoutineEditorExercises();
+}
+
+function deleteRoutineExercise(index) {
+  if (!currentEditingRoutine || !currentEditingRoutine.exercises) return;
+  currentEditingRoutine.exercises.splice(index, 1);
+  renderRoutineEditorExercises();
+}
+
+function updateRoutineExerciseTarget(index, field, value) {
+  if (!currentEditingRoutine || !currentEditingRoutine.exercises[index]) return;
+  const parsed = parseInt(value, 10);
+  if (!isNaN(parsed) && parsed > 0) {
+    currentEditingRoutine.exercises[index][field] = parsed;
+  }
+}
+
+function addExerciseToCurrentRoutine(name, muscle, equipment) {
+  if (!currentEditingRoutine) return;
+  if (!currentEditingRoutine.exercises) currentEditingRoutine.exercises = [];
+  currentEditingRoutine.exercises.push({
+    name: name,
+    muscle: muscle || "Other",
+    equipment: equipment || "Other",
+    targetSets: 3,
+    targetReps: 10
+  });
+  renderRoutineEditorExercises();
+}
+
+function saveCurrentRoutine() {
+  if (!currentEditingRoutine) return false;
+  const nameInput = document.getElementById("routineEditorName");
+  const errorEl = document.getElementById("routineEditorNameError");
+  const name = nameInput ? nameInput.value.trim() : "";
+
+  if (!name) {
+    if (errorEl) errorEl.style.display = "block";
+    nameInput?.focus();
+    return false;
+  }
+  if (errorEl) errorEl.style.display = "none";
+
+  currentEditingRoutine.name = name;
+
+  // Selected days
+  const selectedDays = [];
+  document.querySelectorAll("#routineEditorDayChips .workout-chip.active").forEach((chip) => {
+    const d = chip.getAttribute("data-day");
+    if (d) selectedDays.push(d);
+  });
+  currentEditingRoutine.days = selectedDays;
+
+  // Derive muscle groups
+  const muscles = [...new Set((currentEditingRoutine.exercises || []).map((e) => e.muscle).filter(Boolean))];
+  currentEditingRoutine.muscleGroups = muscles.slice(0, 3).join(", ");
+
+  const existingIdx = userRoutines.findIndex((r) => r.id === currentEditingRoutine.id);
+  delete currentEditingRoutine.isNew;
+
+  if (existingIdx >= 0) {
+    userRoutines[existingIdx] = currentEditingRoutine;
+  } else {
+    userRoutines.push(currentEditingRoutine);
+  }
+
+  saveUserRoutines();
+  renderRoutinesList();
+  renderStartWorkoutBottomSheet();
+  renderTodayRoutineChip();
+
+  const modal = document.getElementById("workoutRoutineEditorModal");
+  if (modal) modal.hidden = true;
+  return true;
+}
+
+function startFromRoutineEditor() {
+  if (!saveCurrentRoutine()) return;
+  const routineId = currentEditingRoutine.id;
+  startNewActiveWorkout(routineId);
+}
+
+function deleteCurrentRoutine() {
+  if (!currentEditingRoutine) return;
+  if (confirm(`Are you sure you want to delete "${currentEditingRoutine.name}"?`)) {
+    userRoutines = userRoutines.filter((r) => r.id !== currentEditingRoutine.id);
+    saveUserRoutines();
+    renderRoutinesList();
+    renderStartWorkoutBottomSheet();
+    renderTodayRoutineChip();
+    const modal = document.getElementById("workoutRoutineEditorModal");
+    if (modal) modal.hidden = true;
+  }
+}
+
+// 5. Exercise Library UI & Filtering
+function renderExerciseLibraryList() {
+  const listEl = document.getElementById("workoutLibraryList");
+  if (!listEl) return;
+
+  const searchInput = document.getElementById("workoutLibrarySearch");
+  const term = (searchInput ? searchInput.value : "").trim().toLowerCase();
+
+  const activeMuscleChip = document.querySelector("#workoutLibraryMuscleChips .workout-chip.active");
+  const muscleFilter = activeMuscleChip ? activeMuscleChip.getAttribute("data-muscle") : "all";
+
+  const activeEquipChip = document.querySelector("#workoutLibraryEquipmentChips .workout-chip.active");
+  const equipFilter = activeEquipChip ? activeEquipChip.getAttribute("data-equipment") : "all";
+
+  const allExercises = getCombinedExerciseLibrary();
+  const favs = getWorkoutFavorites();
+
+  const filtered = allExercises.filter((ex) => {
+    const matchesSearch =
+      !term || ex.name.toLowerCase().includes(term) || ex.muscle.toLowerCase().includes(term);
+    const matchesMuscle =
+      muscleFilter === "all" ||
+      (muscleFilter === "favorites" ? favs.includes(ex.name) : ex.muscle.toLowerCase() === muscleFilter.toLowerCase());
+    const matchesEquip =
+      equipFilter === "all" || (ex.equipment && ex.equipment.toLowerCase() === equipFilter.toLowerCase());
+    return matchesSearch && matchesMuscle && matchesEquip;
+  });
+
+  listEl.innerHTML = "";
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `
+      <p style="text-align:center; padding:2rem 1rem; color:var(--text-secondary); font-size:0.875rem;">
+        No exercises found matching your filters.
+      </p>
+    `;
+    return;
+  }
+
+  const favSet = new Set(favs);
+  const libFrag = document.createDocumentFragment();
+  filtered.forEach((ex) => {
+    const isFav = favSet.has(ex.name);
+    const row = document.createElement("div");
+    row.className = "workout-library-row";
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    row.innerHTML = `
+      <div class="workout-library-row__main">
+        <div class="workout-library-row__name">${escapeHtml(ex.name)}</div>
+        <div class="workout-library-row__tags">
+          <span class="workout-tag-chip">${escapeHtml(ex.muscle)}</span>
+          <span class="workout-tag-chip">${escapeHtml(ex.equipment || "Other")}</span>
+          ${ex.isCustom ? '<span class="workout-tag-chip workout-tag-chip--custom">Custom</span>' : ''}
+        </div>
+      </div>
+      <button type="button" class="workout-fav-btn ${isFav ? 'is-fav' : ''}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="${isFav ? 'Remove ' + escapeHtml(ex.name) + ' from favorites' : 'Add ' + escapeHtml(ex.name) + ' to favorites'}">
+        ${isFav ? '⭐' : '☆'}
+      </button>
+    `;
+
+    row.querySelector(".workout-fav-btn").onclick = (e) => {
+      e.stopPropagation();
+      toggleExerciseFavorite(ex.name);
+      renderExerciseLibraryList();
+    };
+
+    row.onclick = () => openExerciseDetailSheet(ex.name);
+    row.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openExerciseDetailSheet(ex.name);
+      }
+    };
+
+    libFrag.appendChild(row);
+  });
+  listEl.appendChild(libFrag);
+}
+
+// 6. Exercise Detail Sheet
+function openExerciseDetailSheet(exerciseName) {
+  const modal = document.getElementById("workoutExerciseDetailModal");
+  const nameEl = document.getElementById("exerciseDetailName");
+  const tagsEl = document.getElementById("exerciseDetailTags");
+  const bestWeightEl = document.getElementById("exerciseDetailBestWeight");
+  const best1RMEl = document.getElementById("exerciseDetailBest1RM");
+  const prDateEl = document.getElementById("exerciseDetailPRDate");
+  const sessionsList = document.getElementById("exerciseDetailSessionsList");
+  const customActions = document.getElementById("exerciseDetailCustomActions");
+
+  if (!modal) return;
+
+  const library = getCombinedExerciseLibrary();
+  const ex = library.find((e) => e.name.toLowerCase() === exerciseName.toLowerCase()) || {
+    name: exerciseName,
+    muscle: "Other",
+    equipment: "Other"
+  };
+
+  if (nameEl) nameEl.textContent = ex.name;
+  if (tagsEl) {
+    tagsEl.innerHTML = `
+      <span class="workout-tag-chip">${escapeHtml(ex.muscle)}</span>
+      <span class="workout-tag-chip">${escapeHtml(ex.equipment || "Other")}</span>
+      ${ex.isCustom ? '<span class="workout-tag-chip workout-tag-chip--custom">Custom</span>' : ''}
+    `;
+  }
+
+  // Personal Best lookup
+  const prsMap = workoutSafeGetJSON("workout_prs", {}) || {};
+  const prData = prsMap[ex.name] || null;
+
+  let bestWeight = prData ? (prData.bestWeight || 0) : 0;
+  let best1RM = prData ? (prData.best1RM || 0) : 0;
+  let prDate = prData ? (prData.date || "") : "";
+
+  // Check history for top set if prData missing
+  const recentSessions = [];
+  premiumWorkoutData.forEach((w) => {
+    if (w.exercises && Array.isArray(w.exercises)) {
+      const match = w.exercises.find((item) => item.name.toLowerCase() === ex.name.toLowerCase());
+      if (match) {
+        let topWt = match.topWeight || 0;
+        let topR = match.topReps || 0;
+        (match.sets || []).forEach((s) => {
+          if (s.done && (parseFloat(s.weight) || 0) > topWt) {
+            topWt = parseFloat(s.weight) || 0;
+            topR = parseInt(s.reps) || 0;
+          }
+        });
+        if (topWt > bestWeight) {
+          bestWeight = topWt;
+          best1RM = topR > 0 ? Math.round(topWt * (1 + topR / 30) * 10) / 10 : topWt;
+          if (!prDate) prDate = w.date || "";
+        }
+        recentSessions.push({
+          date: w.date || "Past session",
+          topWeight: topWt,
+          topReps: topR,
+          setsCount: match.setsCount || (match.sets || []).length
+        });
+      }
+    }
+  });
+
+  const detailUnit = getWorkoutWeightUnit();
+  if (bestWeightEl) bestWeightEl.textContent = bestWeight > 0 ? `${formatWorkoutWeightVal(bestWeight)} ${detailUnit}` : "—";
+  if (best1RMEl) best1RMEl.textContent = best1RM > 0 ? `${formatWorkoutWeightVal(best1RM)} ${detailUnit}` : "—";
+  if (prDateEl) prDateEl.textContent = prDate ? `Achieved on ${prDate}` : (bestWeight > 0 ? "" : "No personal record set yet");
+
+  // Last 5 Sessions
+  if (sessionsList) {
+    sessionsList.innerHTML = "";
+    const top5 = recentSessions.slice(0, 5);
+    if (top5.length === 0) {
+      sessionsList.innerHTML = `
+        <p style="color:var(--text-secondary); text-align:center; padding:0.75rem; font-size:0.8125rem;">
+          No workout sessions recorded yet.
+        </p>
+      `;
+    } else {
+      top5.forEach((s) => {
+        const row = document.createElement("div");
+        row.className = "workout-detail-session-row";
+        const topSetInfo = s.topWeight > 0 ? `${formatWorkoutWeightVal(s.topWeight)}${detailUnit} × ${s.topReps}` : `${s.setsCount} sets completed`;
+        row.innerHTML = `
+          <span style="color:var(--text); font-weight:600;">${escapeHtml(s.date)}</span>
+          <span style="color:var(--text-secondary); font-size:0.8125rem;">${escapeHtml(topSetInfo)}</span>
+        `;
+        sessionsList.appendChild(row);
+      });
+    }
+  }
+
+  // Custom exercise controls
+  if (customActions) {
+    if (ex.isCustom) {
+      customActions.style.display = "flex";
+      const editBtn = document.getElementById("btnEditCurrentCustomExercise");
+      const delBtn = document.getElementById("btnDeleteCurrentCustomExercise");
+      if (editBtn) {
+        editBtn.onclick = () => {
+          modal.hidden = true;
+          openCustomExerciseModal(ex);
+        };
+      }
+      if (delBtn) {
+        delBtn.onclick = () => deleteCustomExercise(ex.id);
+      }
+    } else {
+      customActions.style.display = "none";
+    }
+  }
+
+  modal.hidden = false;
+}
+
+// 7. Custom Exercise Modal & Management
+function openCustomExerciseModal(exercise = null) {
+  currentEditingCustomExercise = exercise;
+  const modal = document.getElementById("workoutCustomExerciseModal");
+  const title = document.getElementById("customExerciseModalTitle");
+  const nameInput = document.getElementById("customExerciseNameInput");
+  const muscleSelect = document.getElementById("customExerciseMuscleSelect");
+  const equipSelect = document.getElementById("customExerciseEquipmentSelect");
+  const errorEl = document.getElementById("customExerciseError");
+
+  if (!modal) return;
+  if (title) title.textContent = exercise ? "Edit Custom Exercise" : "Add Custom Exercise";
+  if (nameInput) nameInput.value = exercise ? exercise.name : "";
+  if (muscleSelect && exercise) muscleSelect.value = exercise.muscle;
+  if (equipSelect && exercise) equipSelect.value = exercise.equipment;
+  if (errorEl) errorEl.style.display = "none";
+
+  modal.hidden = false;
+  setTimeout(() => nameInput?.focus(), 100);
+}
+
+function saveCustomExercise() {
+  const nameInput = document.getElementById("customExerciseNameInput");
+  const muscleSelect = document.getElementById("customExerciseMuscleSelect");
+  const equipSelect = document.getElementById("customExerciseEquipmentSelect");
+  const errorEl = document.getElementById("customExerciseError");
+
+  const name = nameInput ? nameInput.value.trim() : "";
+  const muscle = muscleSelect ? muscleSelect.value : "Chest";
+  const equipment = equipSelect ? equipSelect.value : "Barbell";
+
+  if (!name) {
+    if (errorEl) {
+      errorEl.textContent = "Exercise name is required.";
+      errorEl.style.display = "block";
+    }
+    nameInput?.focus();
+    return;
+  }
+
+  // Check duplicate (case-insensitive) in database and custom list
+  const lowerName = name.toLowerCase();
+  const dbMatch = WORKOUT_EXERCISES_DATABASE.some((e) => e.name.toLowerCase() === lowerName);
+  const customList = getCustomExercises();
+  const customMatch = customList.some((e) =>
+    e.name.toLowerCase() === lowerName && (!currentEditingCustomExercise || e.id !== currentEditingCustomExercise.id)
+  );
+
+  if (dbMatch || customMatch) {
+    if (errorEl) {
+      errorEl.textContent = `An exercise named "${name}" already exists.`;
+      errorEl.style.display = "block";
+    }
+    nameInput?.focus();
+    return;
+  }
+
+  if (errorEl) errorEl.style.display = "none";
+
+  if (currentEditingCustomExercise) {
+    const idx = customList.findIndex((e) => e.id === currentEditingCustomExercise.id);
+    if (idx >= 0) {
+      customList[idx].name = name;
+      customList[idx].muscle = muscle;
+      customList[idx].equipment = equipment;
+    }
+  } else {
+    customList.push({
+      id: "cust_" + Date.now(),
+      name: name,
+      muscle: muscle,
+      equipment: equipment,
+      isCustom: true
+    });
+  }
+
+  saveCustomExercises(customList);
+  renderExerciseLibraryList();
+
+  const modal = document.getElementById("workoutCustomExerciseModal");
+  if (modal) modal.hidden = true;
+}
+
+function deleteCustomExercise(id) {
+  let customList = getCustomExercises();
+  const ex = customList.find((e) => e.id === id);
+  if (!ex) return;
+  if (confirm(`Delete custom exercise "${ex.name}"?`)) {
+    customList = customList.filter((e) => e.id !== id);
+    saveCustomExercises(customList);
+    renderExerciseLibraryList();
+    const detailModal = document.getElementById("workoutExerciseDetailModal");
+    if (detailModal) detailModal.hidden = true;
+  }
+}
+
+// 8. PRs Tab (Reading from workout_prs store, sorted by most recent)
+function renderPRsList() {
+  const prsList = document.getElementById("workoutPRsList");
+  if (!prsList) return;
+  prsList.innerHTML = "";
+
+  const storedPrs = getCachedWorkoutPRs();
+  const prUnit = getWorkoutWeightUnit();
+
+  const prEntries = Object.entries(storedPrs)
+    .map(([name, data]) => {
+      const bestWeight = typeof data === "number" ? data : (data.bestWeight || 0);
+      const best1RM = typeof data === "object" && data.best1RM ? data.best1RM : Math.round(bestWeight * (1 + 10 / 30) * 10) / 10;
+      const date = typeof data === "object" && data.date ? data.date : "";
+      const achievedAt = typeof data === "object" && data.achievedAt ? data.achievedAt : 0;
+      return { name, bestWeight, best1RM, date, achievedAt };
+    })
+    .filter((pr) => pr.bestWeight > 0);
+
+  // Sort by most recent
+  prEntries.sort((a, b) => {
+    if (a.achievedAt && b.achievedAt) return b.achievedAt - a.achievedAt;
+    if (a.date && b.date) {
+      const da = parseWorkoutDateSafely(a.date)?.getTime() || 0;
+      const db = parseWorkoutDateSafely(b.date)?.getTime() || 0;
+      if (da && db) return db - da;
+    }
+    return b.bestWeight - a.bestWeight;
+  });
+
+  if (prEntries.length === 0) {
+    prsList.innerHTML = `
+      <p style="color:var(--text-secondary); text-align:center; padding:1.5rem; font-size:0.875rem;">
+        Finish a workout to set your first PR.
+      </p>
+    `;
+    return;
+  }
+
+  const prFrag = document.createDocumentFragment();
+  prEntries.forEach((pr) => {
+    const div = document.createElement("div");
+    div.className = "stat-card";
+    div.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding: 12px 16px;";
+    div.innerHTML = `
+      <div>
+        <strong style="color:var(--text); font-size:0.9375rem;">${escapeHtml(pr.name)}</strong>
+        <small style="display:block; color:var(--text-secondary); font-size:0.75rem; margin-top:2px;">
+          ${pr.best1RM > 0 ? `Est. 1RM: ${formatWorkoutWeightVal(pr.best1RM)} ${prUnit}` : ""}${pr.date ? (pr.best1RM > 0 ? ` • ${escapeHtml(pr.date)}` : escapeHtml(pr.date)) : ""}
+        </small>
+      </div>
+      <div style="font-weight:700; color:var(--primary); font-size:1.125rem;">
+        ${formatWorkoutWeightVal(pr.bestWeight)} ${prUnit}
+      </div>
+    `;
+    prFrag.appendChild(div);
+  });
+  prsList.appendChild(prFrag);
+}
+
+// Attach All Workout Listeners (guarded against double binding)
+let workoutListenersAttached = false;
+const attachWorkoutListeners = () => {
+  if (workoutListenersAttached) return;
+  workoutListenersAttached = true;
+
+  // Background/foreground sync, auto-save on hide, and midnight rollover detection
+  const syncActiveTimersIfVisible = () => {
+    const nowDayKey = getWorkoutISTYMD(Date.now());
+    if (nowDayKey !== lastWorkoutRenderedDayKey) {
+      bumpWorkoutRevision();
+      renderWorkouts();
+    }
+    const activeScreen = document.getElementById("workoutActiveScreen");
+    if (activeWorkout && activeScreen && activeScreen.style.display !== "none") {
+      updateActiveTimerDisplay();
+      syncRestTimerFromTimestamp();
+    }
+  };
+  const handleWorkoutVisibility = () => {
+    if (document.visibilityState === "hidden") {
+      if (activeWorkout) autoSaveActiveWorkout();
+      return;
+    }
+    syncActiveTimersIfVisible();
+  };
+  document.addEventListener("visibilitychange", handleWorkoutVisibility);
+  window.addEventListener("focus", syncActiveTimersIfVisible);
+  window.addEventListener("pagehide", () => {
+    if (activeWorkout) autoSaveActiveWorkout();
+    clearInterval(activeWorkoutTimerInterval);
+    clearInterval(restTimerInterval);
+    clearTimeout(restTimerHideTimeout);
+  });
+
+  // 1. "+ Start Workout" Button on Dashboard
+  document.getElementById("btnStartWorkout")?.addEventListener("click", () => {
+    const startSheet = document.getElementById("workoutStartBottomSheet");
+    if (startSheet) startSheet.hidden = false;
+  });
+
+  // 2. Start Workout Bottom Sheet Split Options
+  document.querySelectorAll(".workout-split-option").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      const splitType = e.currentTarget.getAttribute("data-split");
+      const startSheet = document.getElementById("workoutStartBottomSheet");
+      if (startSheet) startSheet.hidden = true;
+      startNewActiveWorkout(splitType);
+    });
+  });
+
+  // Close Start Sheet
+  document.getElementById("btnCloseStartSheet")?.addEventListener("click", () => {
+    const startSheet = document.getElementById("workoutStartBottomSheet");
+    if (startSheet) startSheet.hidden = true;
+  });
+
+  // 2b. In-Progress Workout Choice Modal ("Resume current workout or start new?")
+  document.getElementById("btnChoiceResumeWorkout")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutInProgressChoiceModal");
+    if (modal) modal.hidden = true;
+    pendingStartWorkoutSplitKey = null;
+    if (getExistingInProgressWorkout()) {
+      openActiveWorkoutScreen();
+    }
+  });
+  document.getElementById("btnChoiceStartNewWorkout")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutInProgressChoiceModal");
+    if (modal) modal.hidden = true;
+    const keyToStart = pendingStartWorkoutSplitKey;
+    pendingStartWorkoutSplitKey = null;
+    startNewActiveWorkout(keyToStart, { forceNew: true });
+  });
+  document.getElementById("btnChoiceCancelWorkout")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutInProgressChoiceModal");
+    if (modal) modal.hidden = true;
+    pendingStartWorkoutSplitKey = null;
+  });
+
+  // Migrate any legacy workout entries & recalculate stale calories/volume on startup
+  if (Array.isArray(premiumWorkoutData) && premiumWorkoutData.length > 0) {
+    recalculateAll();
+  }
+
+  // 3. Resume & Discard Workout Banner Buttons
+  document.getElementById("btnResumeActiveWorkout")?.addEventListener("click", () => {
+    if (activeWorkout) {
+      openActiveWorkoutScreen();
+    }
+  });
+
+  document.getElementById("btnDiscardResumeWorkout")?.addEventListener("click", () => {
+    if (confirm("Are you sure you want to discard the active workout?")) {
+      workoutSafeRemove("workout_active");
+      activeWorkout = null;
+      renderWorkouts();
+    }
+  });
+
+  // 4. Active Workout Topbar Back Button -> Confirm Discard Dialog
+  document.getElementById("btnActiveBack")?.addEventListener("click", () => {
+    const discardModal = document.getElementById("workoutDiscardModal");
+    if (discardModal) discardModal.hidden = false;
+  });
+
+  // Confirm Discard Actions
+  document.getElementById("btnConfirmDiscardWorkout")?.addEventListener("click", () => {
+    const discardModal = document.getElementById("workoutDiscardModal");
+    if (discardModal) discardModal.hidden = true;
+    workoutSafeRemove("workout_active");
+    activeWorkout = null;
+    closeActiveWorkoutScreen();
     renderWorkouts();
   });
 
-  document
-    .getElementById("btnSaveBodyMetrics")
-    ?.addEventListener("click", () => {
-      const cW = parseFloat(
-        document.getElementById("workoutCurrentWeight").value,
-      );
-      const gW = parseFloat(document.getElementById("workoutGoalWeight").value);
-      if (!isNaN(cW)) workoutBodyMetrics.currentWeight = cW;
-      if (!isNaN(gW)) workoutBodyMetrics.goalWeight = gW;
-      localStorage.setItem(
-        "lifeflow_workout_metrics",
-        JSON.stringify(workoutBodyMetrics),
-      );
-      alert("Body metrics saved!");
-    });
+  document.getElementById("btnKeepWorkout")?.addEventListener("click", () => {
+    const discardModal = document.getElementById("workoutDiscardModal");
+    if (discardModal) discardModal.hidden = true;
+    closeActiveWorkoutScreen();
+    renderWorkouts();
+  });
 
-  document
-    .getElementById("btnResetWorkoutData")
-    ?.addEventListener("click", () => {
-      // ONLY clears lifeflow_premium_workouts
+  // 5. Active Workout Topbar Red Finish Button
+  document.getElementById("btnActiveFinish")?.addEventListener("click", handleFinishWorkoutClick);
+
+  // Unchecked sets confirm actions
+  document.getElementById("btnCancelFinish")?.addEventListener("click", () => {
+    const confirmModal = document.getElementById("workoutFinishConfirmModal");
+    if (confirmModal) confirmModal.hidden = true;
+  });
+
+  document.getElementById("btnProceedFinish")?.addEventListener("click", proceedWithFinishWorkout);
+
+  // 6. Summary Done Button
+  document.getElementById("btnSummaryDone")?.addEventListener("click", () => {
+    const summaryModal = document.getElementById("workoutSummaryModal");
+    if (summaryModal) summaryModal.hidden = true;
+    renderWorkouts();
+  });
+
+  // 7. Active Workout "+ Add Exercise" Button
+  document.getElementById("btnActiveAddExercise")?.addEventListener("click", () => {
+    openExercisePicker("add");
+  });
+
+  // Exercise Picker Close
+  document.getElementById("btnCloseExercisePicker")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutExercisePickerModal");
+    if (modal) modal.hidden = true;
+  });
+
+  // Exercise Picker Search
+  const searchInput = document.getElementById("workoutExerciseSearch");
+  searchInput?.addEventListener("input", (e) => {
+    const activeChip = document.querySelector("#workoutPickerChips .workout-chip.active");
+    const muscle = activeChip ? activeChip.getAttribute("data-muscle") : "all";
+    renderExercisePickerList(e.target.value, muscle);
+  });
+
+  // Exercise Picker Muscle Chips
+  document.querySelectorAll("#workoutPickerChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutPickerChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      const muscle = e.currentTarget.getAttribute("data-muscle") || "all";
+      const query = document.getElementById("workoutExerciseSearch")?.value || "";
+      renderExercisePickerList(query, muscle);
+    });
+  });
+
+  // Custom Exercise Add Button in Picker
+  document.getElementById("btnAddCustomExerciseBtn")?.addEventListener("click", () => {
+    const customName = document.getElementById("customExerciseSearchTerm")?.textContent || "";
+    if (customName.trim()) {
+      const activeChip = document.querySelector("#workoutPickerChips .workout-chip.active");
+      const muscle = (activeChip && activeChip.getAttribute("data-muscle") !== "all")
+        ? activeChip.getAttribute("data-muscle")
+        : "Other";
+      selectExerciseFromPicker(customName.trim(), muscle);
+    }
+  });
+
+  // 8. Rest Timer Floating Bar Buttons
+  document.getElementById("btnRestMinus15")?.addEventListener("click", () => {
+    restTimerEndTime = Math.max(Date.now(), (restTimerEndTime || (Date.now() + restTimeRemaining * 1000)) - 15000);
+    restTimeRemaining = Math.max(0, Math.ceil((restTimerEndTime - Date.now()) / 1000));
+    if (activeWorkout) {
+      if (restTimeRemaining > 0) activeWorkout.restTimerEndTime = restTimerEndTime;
+      else delete activeWorkout.restTimerEndTime;
+      autoSaveActiveWorkout();
+    }
+    updateRestCountdownDisplay();
+    if (restTimeRemaining <= 0) {
+      clearInterval(restTimerInterval);
+      restTimerInterval = null;
+      restTimerEndTime = 0;
+      onRestTimerComplete();
+    }
+  });
+
+  document.getElementById("btnRestPlus15")?.addEventListener("click", () => {
+    clearTimeout(restTimerHideTimeout);
+    restTimerHideTimeout = null;
+    restTimerEndTime = (restTimerEndTime || (Date.now() + restTimeRemaining * 1000)) + 15000;
+    restTimeRemaining = Math.max(0, Math.ceil((restTimerEndTime - Date.now()) / 1000));
+    if (activeWorkout) {
+      activeWorkout.restTimerEndTime = restTimerEndTime;
+      autoSaveActiveWorkout();
+    }
+    updateRestCountdownDisplay();
+    if (!restTimerInterval) {
+      restTimerInterval = setInterval(syncRestTimerFromTimestamp, 500);
+    }
+  });
+
+  document.getElementById("btnRestSkip")?.addEventListener("click", () => {
+    clearInterval(restTimerInterval);
+    restTimerInterval = null;
+    clearTimeout(restTimerHideTimeout);
+    restTimerHideTimeout = null;
+    restTimerEndTime = 0;
+    restTimeRemaining = 0;
+    if (activeWorkout && activeWorkout.restTimerEndTime) {
+      delete activeWorkout.restTimerEndTime;
+      autoSaveActiveWorkout();
+    }
+    const restBar = document.getElementById("workoutRestTimerBar");
+    if (restBar) restBar.style.display = "none";
+  });
+
+  // 9. Upgraded Body Metrics Save & Danger Zone Reset
+  document.getElementById("btnSaveBodyMetrics")?.addEventListener("click", saveBodyMetricsFromInputs);
+  document.getElementById("btnResetWorkoutData")?.addEventListener("click", openDangerResetModal);
+
+  // 9b. Analytics Tabs Switching
+  document.getElementById("tabBtnAnalyticsStats")?.addEventListener("click", () => switchWorkoutAnalyticsTab("stats"));
+  document.getElementById("tabBtnAnalyticsHistory")?.addEventListener("click", () => switchWorkoutAnalyticsTab("history"));
+  document.getElementById("tabBtnAnalyticsBody")?.addEventListener("click", () => switchWorkoutAnalyticsTab("body"));
+
+  // 9c. Exercise Progress Controls
+  document.getElementById("workoutProgressExerciseSelect")?.addEventListener("change", (e) => {
+    exerciseProgressSelected = e.target.value;
+    renderExerciseProgressSection();
+  });
+
+  document.querySelectorAll("#workoutProgressMetricChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutProgressMetricChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      exerciseProgressMetric = e.currentTarget.getAttribute("data-metric") || "topWeight";
+      renderExerciseProgressSection();
+    });
+  });
+
+  document.querySelectorAll("#workoutProgressRangeChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutProgressRangeChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      exerciseProgressRange = e.currentTarget.getAttribute("data-range") || "3M";
+      renderExerciseProgressSection();
+    });
+  });
+
+  // 9d. Muscle Split Timeframe Chips
+  document.querySelectorAll("#workoutMuscleSplitTimeChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutMuscleSplitTimeChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      muscleSplitTimeframe = e.currentTarget.getAttribute("data-timeframe") || "week";
+      renderMuscleSplitSection();
+    });
+  });
+
+  // 9e. History Calendar Navigation & Clear Filter
+  document.getElementById("btnCalPrevMonth")?.addEventListener("click", () => {
+    if (calendarCurrentMonth === 0) {
+      calendarCurrentMonth = 11;
+      calendarCurrentYear--;
+    } else {
+      calendarCurrentMonth--;
+    }
+    calendarSelectedDate = null;
+    renderWorkoutHistoryTab();
+  });
+
+  document.getElementById("btnCalNextMonth")?.addEventListener("click", () => {
+    if (calendarCurrentMonth === 11) {
+      calendarCurrentMonth = 0;
+      calendarCurrentYear++;
+    } else {
+      calendarCurrentMonth++;
+    }
+    calendarSelectedDate = null;
+    renderWorkoutHistoryTab();
+  });
+
+  document.getElementById("btnClearCalFilter")?.addEventListener("click", () => {
+    calendarSelectedDate = null;
+    renderWorkoutHistoryTab();
+  });
+
+  // 9f. History Detail Modal Actions
+  document.getElementById("btnCloseHistoryDetailModal")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutHistoryDetailModal");
+    if (modal) modal.hidden = true;
+  });
+
+  document.getElementById("btnCancelHistoryEdit")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutHistoryDetailModal");
+    if (modal) modal.hidden = true;
+  });
+
+  document.getElementById("btnSaveHistoryWorkoutEdit")?.addEventListener("click", saveHistoryWorkoutEdit);
+  document.getElementById("btnDeleteHistoryWorkout")?.addEventListener("click", deleteHistoryWorkout);
+
+  // 9g. Weight Trend Range Chips & Modals
+  document.querySelectorAll("#workoutWeightRangeChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutWeightRangeChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      weightTrendRange = e.currentTarget.getAttribute("data-range") || "3M";
+      renderBodyWeightChart();
+    });
+  });
+
+  document.getElementById("btnOpenAddWeightModal")?.addEventListener("click", openLogWeightModal);
+  document.getElementById("btnCloseLogWeightModal")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutLogWeightModal");
+    if (modal) modal.hidden = true;
+  });
+  document.getElementById("btnCancelLogWeight")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutLogWeightModal");
+    if (modal) modal.hidden = true;
+  });
+  document.getElementById("btnSaveLogWeight")?.addEventListener("click", saveLogWeightEntry);
+
+  // 9h. Measurements Modals & Graph Chips
+  document.getElementById("btnOpenLogMeasurementsModal")?.addEventListener("click", openLogMeasurementsModal);
+  document.getElementById("btnCloseMeasurementsModal")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutMeasurementsModal");
+    if (modal) modal.hidden = true;
+  });
+  document.getElementById("btnCancelMeasurements")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutMeasurementsModal");
+    if (modal) modal.hidden = true;
+  });
+  document.getElementById("btnSaveMeasurements")?.addEventListener("click", saveMeasurementsEntry);
+
+  document.querySelectorAll("#workoutMeasurementTypeChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutMeasurementTypeChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      measurementGraphType = e.currentTarget.getAttribute("data-type") || "chest";
+      renderMeasurementChart();
+    });
+  });
+
+  // 9i. Strong Danger Zone Confirm Modal
+  const resetInput = document.getElementById("resetConfirmTextInput");
+  resetInput?.addEventListener("input", (e) => {
+    const btn = document.getElementById("btnConfirmDangerReset");
+    if (btn) {
+      btn.disabled = e.target.value.trim() !== "RESET";
+    }
+  });
+
+  document.getElementById("btnCancelDangerReset")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutResetDangerModal");
+    if (modal) modal.hidden = true;
+  });
+
+  document.getElementById("btnConfirmDangerReset")?.addEventListener("click", executeDangerReset);
+
+  // 9j. Re-render Analytics on View Switch (click or swipe)
+  document.querySelectorAll('[data-view="workout-analytics"]').forEach((el) => {
+    el.addEventListener("click", () => {
+      renderWorkoutAnalytics();
+    });
+  });
+  const analyticsViewNode = document.getElementById("view-workout-analytics");
+  if (analyticsViewNode && typeof MutationObserver !== "undefined") {
+    const analyticsVisObserver = new MutationObserver(() => {
       if (
-        confirm("Are you sure you want to delete all premium workout data?")
+        analyticsViewNode.classList.contains("active") &&
+        analyticsViewNode.style.display !== "none" &&
+        workoutAnalyticsDirty[currentAnalyticsTab]
       ) {
-        localStorage.removeItem("lifeflow_premium_workouts");
-        premiumWorkoutData = [];
-        renderWorkouts();
+        renderWorkoutAnalytics();
       }
     });
+    analyticsVisObserver.observe(analyticsViewNode, { attributes: true, attributeFilter: ["class", "style"] });
+  }
+
+  // 10. Prevent touch swipe tab-switching while interacting with Active Workout
+  const activeScreenEl = document.getElementById("workoutActiveScreen");
+  if (activeScreenEl) {
+    activeScreenEl.addEventListener("touchstart", (e) => {
+      e.stopPropagation();
+    }, { passive: true });
+  }
+
+  // 11. Routines & PRs Tabs Switching
+  document.getElementById("tabBtnWorkoutRoutines")?.addEventListener("click", () => switchWorkoutTab("routines"));
+  document.getElementById("tabBtnWorkoutExercises")?.addEventListener("click", () => switchWorkoutTab("exercises"));
+  document.getElementById("tabBtnWorkoutPRs")?.addEventListener("click", () => switchWorkoutTab("prs"));
+
+  // 12. Routine Management Listeners
+  document.getElementById("btnCreateNewRoutine")?.addEventListener("click", () => openRoutineEditor(null));
+  document.getElementById("btnCloseRoutineEditor")?.addEventListener("click", () => {
+    const modal = document.getElementById("workoutRoutineEditorModal");
+    if (modal) modal.hidden = true;
+  });
+  document.getElementById("btnRoutineAddExercise")?.addEventListener("click", () => openExercisePicker("routine"));
+  document.getElementById("btnSaveRoutine")?.addEventListener("click", saveCurrentRoutine);
+  document.getElementById("btnRoutineStartNow")?.addEventListener("click", startFromRoutineEditor);
+  document.getElementById("btnDeleteRoutine")?.addEventListener("click", deleteCurrentRoutine);
+
+  document.querySelectorAll("#routineEditorDayChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      e.currentTarget.classList.toggle("active");
+    });
+  });
+
+  // 13. Exercise Library Search & Filter Chips
+  const librarySearch = document.getElementById("workoutLibrarySearch");
+  librarySearch?.addEventListener("input", renderExerciseLibraryList);
+
+  document.querySelectorAll("#workoutLibraryMuscleChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutLibraryMuscleChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      renderExerciseLibraryList();
+    });
+  });
+
+  document.querySelectorAll("#workoutLibraryEquipmentChips .workout-chip").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      document.querySelectorAll("#workoutLibraryEquipmentChips .workout-chip").forEach((c) => c.classList.remove("active"));
+      e.currentTarget.classList.add("active");
+      renderExerciseLibraryList();
+    });
+  });
+
+  // 14. Custom Exercise Modal
+  document.getElementById("btnOpenCustomExerciseModal")?.addEventListener("click", () => openCustomExerciseModal(null));
+  document.getElementById("btnCloseCustomExerciseModal")?.addEventListener("click", () => {
+    const m = document.getElementById("workoutCustomExerciseModal");
+    if (m) m.hidden = true;
+  });
+  document.getElementById("btnCancelCustomExercise")?.addEventListener("click", () => {
+    const m = document.getElementById("workoutCustomExerciseModal");
+    if (m) m.hidden = true;
+  });
+  document.getElementById("btnSaveCustomExercise")?.addEventListener("click", saveCustomExercise);
+
+  // 15. Exercise Detail Sheet
+  document.getElementById("btnCloseExerciseDetail")?.addEventListener("click", () => {
+    const m = document.getElementById("workoutExerciseDetailModal");
+    if (m) m.hidden = true;
+  });
 };
 
 document.addEventListener("DOMContentLoaded", attachWorkoutListeners);
-// Just in case it's already loaded
 if (
   document.readyState === "complete" ||
   document.readyState === "interactive"
