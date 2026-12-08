@@ -3875,206 +3875,271 @@
             <div class="analytics-header">
               <h2 class="section-title">Sleep Dashboard</h2>
               <p class="section-subtitle">
-                Monitor last night's rest and log new sleep data
+                Track tonight's rest and monitor your recovery
               </p>
             </div>
-            <div class="stats-row">
-              <div class="stat-card">
-                <div class="stat-card__icon">⏳</div>
+
+            <!-- Wake-up Result Card (shown immediately after ending a live sleep session) -->
+            <div id="sleepResultCard" class="card sleep-result-card" hidden>
+              <div class="sleep-result-card__head">
                 <div>
-                  <p class="stat-card__label">Last Night's Sleep (hrs)</p>
-                  <p class="stat-card__value" id="sleepLastDuration">0.0</p>
-                </div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-card__icon">🌟</div>
-                <div>
-                  <p class="stat-card__label">Sleep Quality Score</p>
-                  <div
-                    id="sleepLastScore"
-                    style="
-                      display: inline-block;
-                      margin-top: 5px;
-                      padding: 0.3rem 0.8rem;
-                      border-radius: 20px;
-                      font-weight: bold;
-                      font-size: 1.1rem;
-                      background: var(--bg-hover);
-                      color: var(--text);
-                    "
-                  >
-                    --/100
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="card" style="margin-top: 1.5rem">
-              <h3
-                class="card__title"
-                style="text-align: center; margin-bottom: 1rem"
-              >
-                Log New Sleep Record
-              </h3>
-              <div
-                style="
-                  display: flex;
-                  flex-direction: column;
-                  gap: 15px;
-                  max-width: 400px;
-                  margin: 0 auto;
-                "
-              >
-                <div style="display: flex; gap: 10px">
-                  <div style="flex: 1">
-                    <label
-                      style="font-size: 0.85rem; color: var(--text-secondary)"
-                      >Bedtime</label
-                    >
-                    <input
-                      type="time"
-                      id="sleepBedtime"
-                      class="input"
-                      title="Bedtime"
-                      style="width: 100%"
-                    />
-                  </div>
-                  <div style="flex: 1">
-                    <label
-                      style="font-size: 0.85rem; color: var(--text-secondary)"
-                      >Wake-up Time</label
-                    >
-                    <input
-                      type="time"
-                      id="sleepWakeTime"
-                      class="input"
-                      title="Wake-up Time"
-                      style="width: 100%"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label
-                    style="
-                      font-size: 0.85rem;
-                      color: var(--text-secondary);
-                      margin-bottom: 0.5rem;
-                      display: block;
-                      text-align: center;
-                    "
-                    >Habit Tags</label
-                  >
-                  <div
-                    style="
-                      display: flex;
-                      gap: 8px;
-                      flex-wrap: wrap;
-                      justify-content: center;
-                    "
-                    id="sleepHabitTags"
-                  >
-                    <button class="habit-tag-btn" data-tag="☕ Caffeine">
-                      ☕ Caffeine
-                    </button>
-                    <button class="habit-tag-btn" data-tag="📱 Screen Time">
-                      📱 Screen Time
-                    </button>
-                    <button class="habit-tag-btn" data-tag="🏋️ Workout">
-                      🏋️ Workout
-                    </button>
-                    <button class="habit-tag-btn" data-tag="📚 Late Study">
-                      📚 Late Study
-                    </button>
-                  </div>
+                  <p class="sleep-result-card__eyebrow">Session Saved</p>
+                  <h3 class="card__title" id="sleepResultTitle">Good morning</h3>
                 </div>
                 <button
-                  class="btn btn--primary"
-                  id="btnLogSleep"
-                  style="margin-top: 0.5rem; width: 100%"
+                  type="button"
+                  id="btnDismissSleepResult"
+                  class="sleep-dialog__close"
+                  aria-label="Dismiss sleep result"
                 >
-                  + Log Sleep
+                  ✕
                 </button>
               </div>
+              <div class="sleep-result-card__body">
+                <div>
+                  <div class="sleep-result-card__dur" id="sleepResultDuration">--</div>
+                  <div class="sleep-result-card__times" id="sleepResultTimes">--:-- – --:--</div>
+                </div>
+                <div id="sleepResultScoreBadge" class="sleep-log-row__score-box">
+                  <span class="sleep-log-row__score-num" id="sleepResultScoreNum">--</span>
+                  <span class="sleep-log-row__score-label" id="sleepResultScoreLabel">--</span>
+                </div>
+              </div>
             </div>
-            <div class="card" style="margin-top: 1.5rem; text-align: center">
-              <h3 class="card__title">Sleep Aids & Relax</h3>
-              <p
-                style="
-                  font-size: 0.85rem;
-                  color: var(--text-secondary);
-                  margin-bottom: 1rem;
-                "
-              >
-                Listen to calming sounds to fall asleep faster.
+
+            <!-- Hero Sleep Duration Ring & Live Tracker Card -->
+            <div class="card sleep-hero-card">
+              <div class="sleep-ring-wrap">
+                <svg
+                  id="sleepHeroSvg"
+                  class="sleep-hero-ring"
+                  viewBox="0 0 220 220"
+                  role="img"
+                  aria-label="Sleep duration ring"
+                >
+                  <defs>
+                    <linearGradient id="sleepRingGradient" x1="0%" y1="100%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="var(--primary)"></stop>
+                      <stop offset="100%" stop-color="var(--accent)"></stop>
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    class="sleep-ring-track"
+                    cx="110"
+                    cy="110"
+                    r="92"
+                    fill="none"
+                    stroke-width="14"
+                  ></circle>
+                  <circle
+                    id="sleepHeroProgress"
+                    class="sleep-ring-progress"
+                    cx="110"
+                    cy="110"
+                    r="92"
+                    fill="none"
+                    stroke="url(#sleepRingGradient)"
+                    stroke-width="14"
+                    stroke-linecap="round"
+                    transform="rotate(-90 110 110)"
+                  ></circle>
+                </svg>
+                <div class="sleep-ring-center">
+                  <span class="sleep-ring-label" id="sleepHeroLabel">Sleep Duration</span>
+                  <span class="sleep-ring-value" id="sleepHeroDuration">--</span>
+                  <span class="sleep-ring-goal" id="sleepHeroSub">Goal: 8h</span>
+                </div>
+              </div>
+
+              <!-- Live Session Status Banner (shown while sleeping) -->
+              <div id="sleepLiveBanner" class="sleep-live-banner" hidden aria-live="polite">
+                <span class="sleep-live-dot" aria-hidden="true"></span>
+                <span id="sleepLiveSince">Sleeping since --:--</span>
+                <span class="sleep-live-sep" aria-hidden="true">·</span>
+                <strong id="sleepLiveElapsed">0h 00m 00s</strong>
+              </div>
+
+              <!-- Empty State Message (shown when no records & no active session) -->
+              <p id="sleepEmptyState" class="sleep-empty-banner" hidden>
+                Tap Sleep Now tonight to start tracking.
               </p>
-              <div
-                style="
-                  display: flex;
-                  justify-content: center;
-                  gap: 10px;
-                  margin-bottom: 1rem;
-                  flex-wrap: wrap;
-                "
-              >
+
+              <!-- Bedtime & Wake-up Rows -->
+              <div class="sleep-hero-rows" id="sleepHeroRows">
+                <div class="sleep-hero-row">
+                  <span class="sleep-hero-row__label">
+                    <svg class="sleep-inline-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                    Bedtime
+                  </span>
+                  <strong class="sleep-hero-row__val" id="sleepHeroBedtime">--:--</strong>
+                </div>
+                <div class="sleep-hero-row">
+                  <span class="sleep-hero-row__label">
+                    <svg class="sleep-inline-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="4"></circle>
+                      <path d="M12 2v2"></path>
+                      <path d="M12 20v2"></path>
+                      <path d="m4.93 4.93 1.41 1.41"></path>
+                      <path d="m17.66 17.66 1.41 1.41"></path>
+                      <path d="M2 12h2"></path>
+                      <path d="M20 12h2"></path>
+                      <path d="m6.34 17.66-1.41 1.41"></path>
+                      <path d="m19.07 4.93-1.41 1.41"></path>
+                    </svg>
+                    Wake-up time
+                  </span>
+                  <strong class="sleep-hero-row__val" id="sleepHeroWaketime">--:--</strong>
+                </div>
+              </div>
+
+              <!-- Primary CTA: Sleep Now / Wake Up -->
+              <div class="sleep-hero-actions">
                 <button
-                  class="btn btn--ghost"
-                  id="btnSoundRain"
-                  style="font-size: 0.9rem"
+                  type="button"
+                  class="btn btn--primary sleep-primary-cta"
+                  id="btnSleepNow"
                 >
-                  🌧️ Rain
+                  Sleep Now
                 </button>
+                <div class="sleep-secondary-actions">
+                  <button
+                    type="button"
+                    class="sleep-link-btn"
+                    id="btnOpenManualSleep"
+                  >
+                    Log manually
+                  </button>
+                  <button
+                    type="button"
+                    class="sleep-link-btn sleep-link-btn--danger"
+                    id="btnSleepCancelSession"
+                    hidden
+                  >
+                    Cancel session
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sleep Score Card -->
+            <div class="card sleep-score-card">
+              <div class="sleep-score-card__head">
+                <h3 class="card__title">Sleep Score</h3>
                 <button
-                  class="btn btn--ghost"
-                  id="btnSoundDeep"
-                  style="font-size: 0.9rem"
+                  type="button"
+                  id="btnSleepScoreInfo"
+                  class="sleep-info-btn"
+                  aria-label="How Sleep Score is calculated"
                 >
-                  🎵 Deep Sleep
-                </button>
-                <button
-                  class="btn btn--ghost"
-                  id="btnSoundTheta"
-                  style="font-size: 0.9rem"
-                >
-                  🌀 Theta Waves
-                </button>
-                <button
-                  class="btn btn--ghost"
-                  id="btnSoundZen"
-                  style="font-size: 0.9rem"
-                >
-                  🎐 Zen Chimes
-                </button>
-                <button
-                  class="btn btn--ghost"
-                  id="btnSoundBinaural"
-                  style="font-size: 0.9rem"
-                >
-                  🎧 Binaural Beats
-                </button>
-                <button
-                  class="btn btn--ghost"
-                  id="btnSoundAstral"
-                  style="font-size: 0.9rem"
-                >
-                  ✨ Astral Tuning
+                  <span class="sleep-info-btn__circle" aria-hidden="true">i</span>
                 </button>
               </div>
-              <audio
-                id="sleepAudioPlayer"
-                controls
-                style="width: 100%; display: none; border-radius: 8px"
-              ></audio>
+              <div class="sleep-score-card__body">
+                <div class="sleep-score-ring-wrap">
+                  <svg
+                    id="sleepDashScoreSvg"
+                    class="sleep-score-ring"
+                    viewBox="0 0 112 112"
+                    role="img"
+                    aria-label="Last night sleep score"
+                  >
+                    <circle
+                      class="sleep-ring-track"
+                      cx="56"
+                      cy="56"
+                      r="46"
+                      fill="none"
+                      stroke-width="10"
+                    ></circle>
+                    <circle
+                      id="sleepDashScoreProgress"
+                      class="sleep-ring-progress"
+                      cx="56"
+                      cy="56"
+                      r="46"
+                      fill="none"
+                      stroke="var(--primary)"
+                      stroke-width="10"
+                      stroke-linecap="round"
+                      transform="rotate(-90 56 56)"
+                    ></circle>
+                  </svg>
+                  <div class="sleep-score-ring-center">
+                    <span class="sleep-score-ring-num" id="sleepDashScoreVal">--</span>
+                    <span class="sleep-score-ring-max">/100</span>
+                  </div>
+                </div>
+                <div class="sleep-score-card__meta">
+                  <span id="sleepDashScoreLabel" class="sleep-score-badge">No data yet</span>
+                  <p id="sleepDashScoreNote" class="sleep-score-note">
+                    Based on duration vs. 8h goal and bedtime consistency.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3 Mini Cards Row (7-day Avg Duration, Sleep Debt, Consistency) -->
+            <div class="sleep-mini-grid">
+              <div class="card sleep-mini-card">
+                <span class="sleep-mini-card__label">Avg Duration</span>
+                <strong class="sleep-mini-card__value" id="sleepMiniAvgDur">--</strong>
+                <span class="sleep-mini-card__sub">7 days</span>
+              </div>
+              <div class="card sleep-mini-card">
+                <span class="sleep-mini-card__label">Sleep Debt</span>
+                <strong class="sleep-mini-card__value" id="sleepMiniDebt">--</strong>
+                <span class="sleep-mini-card__sub" id="sleepMiniDebtSub">7 days</span>
+              </div>
+              <div class="card sleep-mini-card">
+                <span class="sleep-mini-card__label">Consistency</span>
+                <strong class="sleep-mini-card__value" id="sleepMiniConsistency">--</strong>
+                <span class="sleep-mini-card__sub" id="sleepMiniConsistencySub">7 days</span>
+              </div>
             </div>
           </section>
 
           <section id="view-sleep-log" class="view" data-module="sleep">
             <div class="analytics-header">
-              <h2 class="section-title">Sleep Log</h2>
-              <p class="section-subtitle">Your historical sleep records</p>
+              <h2 class="section-title">Sleep Journal</h2>
+              <p class="section-subtitle">Your sleep history — tap any entry to edit</p>
             </div>
             <div class="card">
               <div
+                class="sleep-filter-bar"
+                id="sleepLogFilters"
+                role="group"
+                aria-label="Filter sleep records by date range"
+              >
+                <button
+                  type="button"
+                  class="sleep-filter-chip active"
+                  data-sleep-range="7"
+                  aria-pressed="true"
+                >
+                  7 Days
+                </button>
+                <button
+                  type="button"
+                  class="sleep-filter-chip"
+                  data-sleep-range="30"
+                  aria-pressed="false"
+                >
+                  30 Days
+                </button>
+                <button
+                  type="button"
+                  class="sleep-filter-chip"
+                  data-sleep-range="all"
+                  aria-pressed="false"
+                >
+                  All
+                </button>
+              </div>
+              <div
                 id="sleepRecordsList"
-                style="display: flex; flex-direction: column; gap: 12px"
+                class="sleep-records-list"
               >
                 <!-- Dynamically populated via JS -->
               </div>
@@ -4083,112 +4148,469 @@
 
           <section id="view-sleep-analytics" class="view" data-module="sleep">
             <div class="analytics-header">
-              <h2 class="section-title">Sleep Analytics</h2>
-              <p class="section-subtitle">7-day trends and data management</p>
+              <h2 class="section-title">Sleep Stats</h2>
+              <p class="section-subtitle">Trends, quality calendar, and insights</p>
             </div>
-            <div class="card" style="margin-bottom: 1rem; text-align: center">
-              <h3 class="card__title">Weekly Sleep Debt</h3>
-              <p
-                style="
-                  font-size: 0.85rem;
-                  color: var(--text-secondary);
-                  margin-bottom: 0.5rem;
-                "
-              >
-                Based on 8 hours/night goal
-              </p>
-              <div
-                id="sleepDebtDisplay"
-                style="
-                  font-size: 1.8rem;
-                  font-weight: bold;
-                  color: var(--success);
-                "
-              >
-                0.0 hrs
-              </div>
-            </div>
-            <div class="card" style="margin-bottom: 1rem">
-              <h3 class="card__title">Sleep Duration Trend (Last 7 Days)</h3>
-              <div
-                id="sleepTrendChart"
-                style="
-                  display: flex;
-                  align-items: flex-end;
-                  justify-content: space-around;
-                  height: 180px;
-                  margin-top: 1.5rem;
-                  padding-top: 1rem;
-                  border-bottom: 1px solid var(--border);
-                "
-              >
-                <!-- Bars dynamically populated via JS -->
-              </div>
-            </div>
-            <div class="card" style="margin-bottom: 1rem">
-              <h3 class="card__title">Sleep Regularity</h3>
-              <div style="margin-top: 1rem">
-                <div
-                  style="
-                    display: flex;
-                    justify-content: space-between;
-                    margin-bottom: 5px;
-                    font-size: 0.9rem;
-                    color: var(--text-secondary);
-                  "
-                >
-                  <span>Consistency Score</span>
-                  <span id="sleepRegularityText">0%</span>
-                </div>
-                <div
-                  style="
-                    height: 8px;
-                    background: var(--bg-hover);
-                    border-radius: 4px;
-                    overflow: hidden;
-                  "
-                >
-                  <div
-                    id="sleepRegularityBar"
-                    style="
-                      height: 100%;
-                      width: 0%;
-                      background: var(--primary);
-                      border-radius: 4px;
-                      transition: width 0.3s;
-                    "
-                  ></div>
-                </div>
-              </div>
-            </div>
+
+            <!-- Period Toggle: Day | Week | Month -->
             <div
-              class="card"
-              style="
-                border: 1px solid var(--danger);
-                background: var(--danger-light);
-              "
+              class="sleep-segmented"
+              id="sleepPeriodToggle"
+              role="group"
+              aria-label="Select statistics period"
             >
-              <h3 class="card__title" style="color: var(--danger)">
-                Danger Zone
-              </h3>
-              <p
-                style="
-                  color: var(--text-secondary);
-                  font-size: 0.9rem;
-                  margin: 0.5rem 0 1rem 0;
-                "
+              <button
+                type="button"
+                class="sleep-segmented__btn"
+                data-sleep-period="day"
+                aria-pressed="false"
               >
-                This will permanently delete all premium sleep data.
+                Day
+              </button>
+              <button
+                type="button"
+                class="sleep-segmented__btn active"
+                data-sleep-period="week"
+                aria-pressed="true"
+              >
+                Week
+              </button>
+              <button
+                type="button"
+                class="sleep-segmented__btn"
+                data-sleep-period="month"
+                aria-pressed="false"
+              >
+                Month
+              </button>
+            </div>
+
+            <!-- Period Date Navigation -->
+            <div class="sleep-period-nav">
+              <button
+                type="button"
+                id="btnSleepPeriodPrev"
+                class="sleep-icon-btn"
+                aria-label="Previous period"
+              >
+                ‹
+              </button>
+              <span id="sleepPeriodTitle" class="sleep-period-nav__title">--</span>
+              <button
+                type="button"
+                id="btnSleepPeriodNext"
+                class="sleep-icon-btn"
+                aria-label="Next period"
+              >
+                ›
+              </button>
+            </div>
+
+            <!-- Summary Card: Score Ring + Avg Duration / Bedtime / Wake-up -->
+            <div class="card sleep-stats-summary">
+              <div class="sleep-score-ring-wrap">
+                <svg
+                  id="sleepStatsScoreSvg"
+                  class="sleep-score-ring"
+                  viewBox="0 0 112 112"
+                  role="img"
+                  aria-label="Period average sleep score"
+                >
+                  <circle
+                    class="sleep-ring-track"
+                    cx="56"
+                    cy="56"
+                    r="46"
+                    fill="none"
+                    stroke-width="10"
+                  ></circle>
+                  <circle
+                    id="sleepStatsScoreProgress"
+                    class="sleep-ring-progress"
+                    cx="56"
+                    cy="56"
+                    r="46"
+                    fill="none"
+                    stroke="var(--primary)"
+                    stroke-width="10"
+                    stroke-linecap="round"
+                    transform="rotate(-90 56 56)"
+                  ></circle>
+                </svg>
+                <div class="sleep-score-ring-center">
+                  <span class="sleep-score-ring-num" id="sleepStatsScoreVal">--</span>
+                  <span class="sleep-score-ring-lbl" id="sleepStatsScoreLabel">--</span>
+                </div>
+              </div>
+              <div class="sleep-stats-summary__grid">
+                <div class="sleep-summary-stat">
+                  <span class="sleep-summary-stat__label">Avg Duration</span>
+                  <strong class="sleep-summary-stat__val" id="sleepStatsAvgDur">--</strong>
+                </div>
+                <div class="sleep-summary-stat">
+                  <span class="sleep-summary-stat__label">Avg Bedtime</span>
+                  <strong class="sleep-summary-stat__val" id="sleepStatsAvgBed">--:--</strong>
+                </div>
+                <div class="sleep-summary-stat">
+                  <span class="sleep-summary-stat__label">Avg Wake-up</span>
+                  <strong class="sleep-summary-stat__val" id="sleepStatsAvgWake">--:--</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bar Chart Card with Score | Duration Sub-Toggle -->
+            <div class="card sleep-section-card">
+              <div class="sleep-chart-header">
+                <h3 class="card__title" id="sleepBarChartTitle">Sleep Duration</h3>
+                <div
+                  class="sleep-sub-toggle"
+                  id="sleepChartMetricToggle"
+                  role="group"
+                  aria-label="Select chart metric"
+                >
+                  <button
+                    type="button"
+                    class="sleep-sub-toggle__btn"
+                    data-sleep-metric="score"
+                    aria-pressed="false"
+                  >
+                    Score
+                  </button>
+                  <button
+                    type="button"
+                    class="sleep-sub-toggle__btn active"
+                    data-sleep-metric="duration"
+                    aria-pressed="true"
+                  >
+                    Duration
+                  </button>
+                </div>
+              </div>
+              <div id="sleepBarChart" class="sleep-trend-chart">
+                <!-- Dynamically populated via JS -->
+              </div>
+            </div>
+
+            <!-- Sleep Trend Line Chart Card -->
+            <div class="card sleep-section-card">
+              <div class="sleep-chart-header">
+                <h3 class="card__title">Sleep Trend</h3>
+                <span id="sleepTrendMetricBadge" class="sleep-metric-tag">Duration</span>
+              </div>
+              <div id="sleepTrendLineChart" class="sleep-line-chart-wrap">
+                <!-- Inline SVG line chart populated via JS -->
+              </div>
+            </div>
+
+            <!-- Monthly Calendar Heatmap Card -->
+            <div class="card sleep-section-card">
+              <div class="sleep-cal-header">
+                <h3 class="card__title">Sleep Calendar</h3>
+                <div class="sleep-cal-nav">
+                  <button
+                    type="button"
+                    id="btnSleepCalPrev"
+                    class="sleep-icon-btn"
+                    aria-label="Previous month"
+                  >
+                    ‹
+                  </button>
+                  <span id="sleepCalMonthLabel" class="sleep-cal-month">--</span>
+                  <button
+                    type="button"
+                    id="btnSleepCalNext"
+                    class="sleep-icon-btn"
+                    aria-label="Next month"
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+              <div class="sleep-cal-weekdays" aria-hidden="true">
+                <span>Mon</span>
+                <span>Tue</span>
+                <span>Wed</span>
+                <span>Thu</span>
+                <span>Fri</span>
+                <span>Sat</span>
+                <span>Sun</span>
+              </div>
+              <div id="sleepHeatmapGrid" class="sleep-cal-grid">
+                <!-- Dynamically populated via JS -->
+              </div>
+              <div class="sleep-cal-legend" aria-label="Sleep quality color legend">
+                <span class="sleep-legend-item">
+                  <span class="sleep-legend-dot sleep-cal-cell--excellent"></span>
+                  Excellent
+                </span>
+                <span class="sleep-legend-item">
+                  <span class="sleep-legend-dot sleep-cal-cell--good"></span>
+                  Good
+                </span>
+                <span class="sleep-legend-item">
+                  <span class="sleep-legend-dot sleep-cal-cell--fair"></span>
+                  Fair
+                </span>
+                <span class="sleep-legend-item">
+                  <span class="sleep-legend-dot sleep-cal-cell--poor"></span>
+                  Poor
+                </span>
+              </div>
+              <div id="sleepCalDayDetail" class="sleep-cal-detail" hidden>
+                <!-- Selected calendar day record populated via JS -->
+              </div>
+            </div>
+
+            <!-- Weekly Sleep Debt Card -->
+            <div class="card sleep-section-card">
+              <h3 class="card__title">Weekly Sleep Debt</h3>
+              <div id="sleepDebtDisplay" class="sleep-debt-value">
+                Log at least 3 nights
+              </div>
+              <p id="sleepDebtSubtext" class="sleep-card-subtext"></p>
+              <p class="sleep-card-explain">
+                Compares your last 7 days of sleep against 8 hours per logged night.
+              </p>
+            </div>
+
+            <!-- Weekly Consistency Card -->
+            <div class="card sleep-section-card">
+              <h3 class="card__title">Weekly Consistency</h3>
+              <div class="sleep-consistency-wrap">
+                <div class="sleep-consistency-row">
+                  <span>Schedule Steadiness</span>
+                  <span id="sleepRegularityText" class="sleep-consistency-val">Log at least 3 nights</span>
+                </div>
+                <div class="sleep-consistency-track">
+                  <div id="sleepRegularityBar" class="sleep-consistency-fill"></div>
+                </div>
+              </div>
+              <p class="sleep-card-explain">
+                Measures how steady your bedtimes and wake-up times are over the last 7 days.
+              </p>
+            </div>
+
+            <!-- Rule-Based Insight Card (only visible when supported by data) -->
+            <div id="sleepInsightCard" class="card sleep-section-card sleep-insight-card" hidden>
+              <div class="sleep-insight-card__head">
+                <svg class="sleep-inline-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path>
+                  <path d="M9 18h6"></path>
+                  <path d="M10 22h4"></path>
+                </svg>
+                <span class="sleep-insight-card__eyebrow">Sleep Insight</span>
+              </div>
+              <h3 id="sleepInsightTitle" class="sleep-insight-card__title"></h3>
+              <p id="sleepInsightDetail" class="sleep-insight-card__detail"></p>
+            </div>
+
+            <!-- Danger Zone -->
+            <div class="card sleep-danger-card">
+              <h3 class="card__title sleep-danger-card__title">Danger Zone</h3>
+              <p class="sleep-danger-card__desc">
+                Permanently delete all saved sleep records and any active sleep session. Other trackers will not be affected.
               </p>
               <button
-                class="btn btn--danger"
-                style="width: 100%"
+                type="button"
+                class="btn btn--danger sleep-full-btn"
                 id="btnResetSleepData"
               >
                 Reset Sleep Data
               </button>
             </div>
           </section>
+
+          <!-- Sleep Tracker Dialogs & Bottom Sheets -->
+          <dialog
+            id="sleepScoreInfoDialog"
+            class="sleep-dialog sleep-sheet-dialog"
+            closedby="any"
+            aria-labelledby="sleepScoreInfoTitle"
+            data-module="sleep"
+          >
+            <div class="sleep-sheet__handle" aria-hidden="true"></div>
+            <div class="sleep-dialog__header">
+              <h1 id="sleepScoreInfoTitle" class="sleep-dialog__title">
+                How Sleep Score Works
+              </h1>
+              <form method="dialog">
+                <button
+                  type="submit"
+                  class="sleep-dialog__close"
+                  aria-label="Close score explanation"
+                >
+                  ✕
+                </button>
+              </form>
+            </div>
+            <div class="sleep-info-body">
+              <p class="sleep-info-intro">
+                Your score (0–100) combines how close you get to 8 hours of sleep with how steady your bedtime is:
+              </p>
+              <div class="sleep-info-item">
+                <strong>Duration vs. 8-Hour Goal (up to 70 pts)</strong>
+                <p>7–9 hours earns the full 70 points. Sleeping less than 7 hours or more than 9 hours reduces points proportionally.</p>
+              </div>
+              <div class="sleep-info-item">
+                <strong>Bedtime Consistency (up to 30 pts)</strong>
+                <p>Compares your bedtime to your recent 7-day average. Within 15 min earns all 30 points, tapering to 0 pts at 2+ hours off.</p>
+              </div>
+              <div class="sleep-info-bands">
+                <span class="sleep-band-pill sleep-score--excellent">85–100 Excellent</span>
+                <span class="sleep-band-pill sleep-score--good">70–84 Good</span>
+                <span class="sleep-band-pill sleep-score--fair">50–69 Fair</span>
+                <span class="sleep-band-pill sleep-score--poor">&lt;50 Poor</span>
+              </div>
+            </div>
+            <form method="dialog" class="sleep-dialog__footer">
+              <button type="submit" class="btn btn--primary sleep-full-btn" autofocus>
+                Got it
+              </button>
+            </form>
+          </dialog>
+
+          <dialog
+            id="sleepManualDialog"
+            class="sleep-dialog sleep-sheet-dialog"
+            closedby="any"
+            aria-labelledby="sleepManualTitle"
+            data-module="sleep"
+          >
+            <div class="sleep-sheet__handle" aria-hidden="true"></div>
+            <div class="sleep-dialog__header">
+              <h1 id="sleepManualTitle" class="sleep-dialog__title">
+                Log Sleep Manually
+              </h1>
+              <button
+                type="button"
+                id="btnSleepManualClose"
+                class="sleep-dialog__close"
+                aria-label="Close manual log dialog"
+              >
+                ✕
+              </button>
+            </div>
+            <form id="sleepManualForm" class="sleep-edit-form">
+              <div class="sleep-edit-field">
+                <label for="sleepManualDate">Wake-up Date</label>
+                <input type="date" id="sleepManualDate" class="input" required />
+              </div>
+              <div class="sleep-edit-row">
+                <div class="sleep-edit-field">
+                  <label for="sleepBedtime">Bedtime</label>
+                  <input type="time" id="sleepBedtime" class="input" required />
+                </div>
+                <div class="sleep-edit-field">
+                  <label for="sleepWakeTime">Wake-up Time</label>
+                  <input type="time" id="sleepWakeTime" class="input" required />
+                </div>
+              </div>
+              <p id="sleepManualPreview" class="sleep-manual-preview" aria-live="polite"></p>
+              <div class="sleep-dialog__actions">
+                <button
+                  type="button"
+                  id="btnSleepManualCancel"
+                  class="btn btn--ghost sleep-action-btn"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  id="btnLogSleep"
+                  class="btn btn--primary sleep-action-btn"
+                >
+                  Save Sleep
+                </button>
+              </div>
+            </form>
+          </dialog>
+
+          <dialog
+            id="sleepEditDialog"
+            class="sleep-dialog sleep-sheet-dialog"
+            closedby="any"
+            aria-labelledby="sleepEditTitle"
+            data-module="sleep"
+          >
+            <div class="sleep-sheet__handle" aria-hidden="true"></div>
+            <div class="sleep-dialog__header">
+              <h1 id="sleepEditTitle" class="sleep-dialog__title">
+                Edit Sleep Record
+              </h1>
+              <button
+                type="button"
+                id="btnSleepEditClose"
+                class="sleep-dialog__close"
+                aria-label="Close edit dialog"
+              >
+                ✕
+              </button>
+            </div>
+            <form id="sleepEditForm" class="sleep-edit-form">
+              <input type="hidden" id="sleepEditRecordId" />
+              <div class="sleep-edit-field">
+                <label for="sleepEditDate">Wake-up Date</label>
+                <input type="date" id="sleepEditDate" class="input" required />
+              </div>
+              <div class="sleep-edit-row">
+                <div class="sleep-edit-field">
+                  <label for="sleepEditBedtime">Bedtime</label>
+                  <input type="time" id="sleepEditBedtime" class="input" required />
+                </div>
+                <div class="sleep-edit-field">
+                  <label for="sleepEditWakeTime">Wake-up Time</label>
+                  <input type="time" id="sleepEditWakeTime" class="input" required />
+                </div>
+              </div>
+              <div class="sleep-dialog__actions">
+                <button
+                  type="button"
+                  id="btnSleepEditCancel"
+                  class="btn btn--ghost sleep-action-btn"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="btn btn--primary sleep-action-btn"
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          </dialog>
+
+          <dialog
+            id="sleepConfirmDialog"
+            class="sleep-dialog sleep-confirm-dialog"
+            closedby="any"
+            aria-labelledby="sleepConfirmTitle"
+            data-module="sleep"
+          >
+            <h1 id="sleepConfirmTitle" class="sleep-dialog__title">
+              Confirm Action
+            </h1>
+            <p id="sleepConfirmMessage" class="sleep-confirm-message"></p>
+            <form method="dialog" class="sleep-dialog__actions">
+              <button
+                type="submit"
+                value="cancel"
+                id="btnSleepConfirmCancel"
+                class="btn btn--ghost sleep-action-btn"
+                autofocus
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                value="confirm"
+                id="btnSleepConfirmOk"
+                class="btn btn--danger sleep-action-btn"
+              >
+                Delete
+              </button>
+            </form>
+          </dialog>
 
           <!-- ===== WATER TRACKER MODULE VIEWS ===== -->
           <section id="view-water-dashboard" class="view" data-module="water">
@@ -5451,6 +5873,7 @@
       </div>
 
       <script defer src="js/workoutSmart.js"></script>
+      <script defer src="js/sleepEngine.js"></script>
       <script defer src="js/app.js?v=4"></script>
 
       <!-- Sidebar ko haath se left swipe karne par automatic band karne ka code -->

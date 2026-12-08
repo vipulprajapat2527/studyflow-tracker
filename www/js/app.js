@@ -7361,300 +7361,1297 @@ if (
 }
 
 // --- SLEEP TRACKER ---
-let sleepData =
-  JSON.parse(localStorage.getItem("lifeflow_premium_sleep")) || [];
-
-// Habit Tags toggle
-document.getElementById("sleepHabitTags")?.addEventListener("click", (e) => {
-  if (e.target.classList.contains("habit-tag-btn")) {
-    e.target.classList.toggle("active");
-  }
-});
-
-function calculateSleepScore(duration, habits) {
-  let score = 70; // Base score
-
-  // Duration points
-  if (duration >= 7 && duration <= 9) score += 20;
-  else if (duration >= 6 && duration < 7) score += 10;
-  else if (duration > 9) score += 10;
-  else score -= 20; // < 6 hours
-
-  // Habit points
-  if (habits.includes("☕ Caffeine")) score -= 10;
-  if (habits.includes("📱 Screen Time")) score -= 10;
-  if (habits.includes("📚 Late Study")) score -= 10;
-  if (habits.includes("🏋️ Workout")) score += 10;
-
-  // Clamp between 0 and 100
-  return Math.max(0, Math.min(100, score));
-}
-
-function renderSleep() {
-  const listEl = document.getElementById("sleepRecordsList");
-  const durEl = document.getElementById("sleepLastDuration");
-  const scoreEl = document.getElementById("sleepLastScore");
-  const chartEl = document.getElementById("sleepTrendChart");
-  const regText = document.getElementById("sleepRegularityText");
-  const regBar = document.getElementById("sleepRegularityBar");
-  const debtEl = document.getElementById("sleepDebtDisplay");
-
-  if (sleepData.length > 0) {
-    const last = sleepData[sleepData.length - 1];
-    if (durEl) durEl.textContent = last.duration.toFixed(1);
-    if (scoreEl) {
-      scoreEl.textContent = `${last.score}`;
-      let sColor = "#ef4444";
-      if (last.score >= 80) sColor = "#10b981";
-      else if (last.score >= 60) sColor = "#f59e0b";
-      scoreEl.style.color = sColor;
-      scoreEl.style.background = `${sColor}20`;
-      scoreEl.style.border = `1px solid ${sColor}50`;
-    }
-  } else {
-    if (durEl) durEl.textContent = "0.0";
-    if (scoreEl) {
-      scoreEl.textContent = "--/100";
-      scoreEl.style.color = "var(--text)";
-      scoreEl.style.background = "var(--bg-hover)";
-      scoreEl.style.border = "none";
-    }
+const renderSleep = (function initSleepTrackerUI() {
+  const E = window.SleepEngine;
+  if (!E) {
+    console.error("SleepEngine not loaded.");
+    return function noop() {};
   }
 
-  if (listEl) {
-    listEl.innerHTML = "";
-    if (sleepData.length === 0) {
-      listEl.innerHTML =
-        '<p style="color:var(--text-secondary); text-align:center; padding:1rem;">No sleep records found.</p>';
+  const HERO_RING_R = 92;
+  const HERO_RING_C = 2 * Math.PI * HERO_RING_R;
+  const SCORE_RING_R = 46;
+  const SCORE_RING_C = 2 * Math.PI * SCORE_RING_R;
+
+  let logFilter = "7"; // "7" | "30" | "all"
+  let statsPeriod = "week"; // "day" | "week" | "month"
+  let statsMetric = "duration"; // "duration" | "score"
+  let statsAnchorKey = E.getLocalDateKey(new Date());
+  const nowInit = new Date();
+  let calYear = nowInit.getFullYear();
+  let calMonth = nowInit.getMonth();
+  let selectedCalDateKey = null;
+  let lastSavedLiveRecord = null;
+  let liveTimerId = null;
+
+  function scoreStrokeColor(metaKey) {
+    if (metaKey === "excellent") return "var(--success)";
+    if (metaKey === "good") return "var(--streak)";
+    if (metaKey === "fair") return "var(--warning)";
+    if (metaKey === "poor") return "var(--danger)";
+    return "var(--border)";
+  }
+
+  function setRingProgress(circleEl, circumference, ratio) {
+    if (!circleEl) return;
+    const clamped = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
+    circleEl.style.strokeDasharray = String(circumference);
+    circleEl.style.strokeDashoffset = String(circumference * (1 - clamped));
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // ===== Live Session Timer Lifecycle (cleaned up when leaving Dash or hiding tab) =====
+
+  function isSleepDashVisible() {
+    if (document.hidden) return false;
+    if (document.body.getAttribute("data-active-module") !== "sleep") return false;
+    const dash = document.getElementById("view-sleep-dashboard");
+    return Boolean(dash && dash.classList.contains("active"));
+  }
+
+  function stopLiveTimer() {
+    if (liveTimerId !== null) {
+      clearInterval(liveTimerId);
+      liveTimerId = null;
+    }
+  }
+
+  function updateLiveSessionTick() {
+    const session = E.getActiveSession();
+    if (!session) {
+      stopLiveTimer();
+      return;
+    }
+    const elapsedMs = Math.max(0, Date.now() - session.startTs);
+    const elapsedHours = elapsedMs / 3600000;
+
+    const elapsedEl = document.getElementById("sleepLiveElapsed");
+    const heroDurEl = document.getElementById("sleepHeroDuration");
+    const heroProg = document.getElementById("sleepHeroProgress");
+    const heroSvg = document.getElementById("sleepHeroSvg");
+
+    if (elapsedEl) elapsedEl.textContent = E.formatElapsedHMS(elapsedMs);
+    if (heroDurEl) heroDurEl.textContent = E.formatDurationHM(elapsedHours);
+    setRingProgress(heroProg, HERO_RING_C, elapsedHours / E.GOAL_HOURS);
+    if (heroSvg) {
+      heroSvg.setAttribute(
+        "aria-label",
+        `Active sleep session: ${E.formatDurationHM(elapsedHours)} elapsed of 8 hour goal`
+      );
+    }
+  }
+
+  function syncLiveTimer() {
+    const session = E.getActiveSession();
+    if (session && isSleepDashVisible()) {
+      updateLiveSessionTick();
+      if (liveTimerId === null) {
+        liveTimerId = window.setInterval(updateLiveSessionTick, 1000);
+      }
     } else {
-      [...sleepData].reverse().forEach((s) => {
-        const div = document.createElement("div");
-        div.className = "stat-card";
-        div.style.cssText =
-          "display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;";
-
-        let durColor = "var(--text-secondary)";
-        if (s.duration >= 7)
-          durColor = "#10b981"; // Green
-        else if (s.duration < 6)
-          durColor = "#ef4444"; // Red
-        else durColor = "#f59e0b"; // Orange
-
-        let scoreColor = "#ef4444";
-        if (s.score >= 80) scoreColor = "#10b981";
-        else if (s.score >= 60) scoreColor = "#f59e0b";
-
-        const tagsHtml =
-          s.habits && s.habits.length > 0
-            ? `<div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">${s.habits.map((h) => `<span style="background:var(--bg-hover); padding:3px 8px; border-radius:12px; font-size:0.75rem; border:1px solid var(--border);">${h}</span>`).join("")}</div>`
-            : "";
-
-        div.innerHTML = `
-                    <div style="flex:1;">
-                        <strong style="color:var(--text); font-size:1.05rem;">${s.date}</strong>
-                        <small style="display:block; color:${durColor}; font-weight:600; margin-top:2px;">${s.duration.toFixed(1)} hrs <span style="color:var(--text-secondary); font-weight:normal;">· ${s.bedtime} - ${s.waketime}</span></small>
-                        ${tagsHtml}
-                    </div>
-                    <div style="font-size:1.4rem; font-weight:900; color:${scoreColor}; background:${scoreColor}20; padding:0.5rem 0.8rem; border-radius:12px; min-width: 60px; text-align: center;">${s.score}</div>
-                `;
-        listEl.appendChild(div);
-      });
+      stopLiveTimer();
     }
   }
 
-  if (chartEl) {
-    chartEl.innerHTML = "";
-    const recent = sleepData.slice(-7);
-    const maxDur = Math.max(10, ...recent.map((s) => s.duration));
-    recent.forEach((s) => {
-      const height = (s.duration / maxDur) * 100;
-      const bar = document.createElement("div");
-      bar.style.cssText = `width: 12%; height: ${height}%; background: linear-gradient(to top, var(--primary), #8b5cf6); border-radius: 6px 6px 0 0; position: relative;`;
-      bar.innerHTML = `<span style="position:absolute; top:-22px; width:100%; text-align:center; font-size:0.75rem; font-weight:bold; color:var(--text-secondary);">${s.duration.toFixed(1)}h</span>`;
-      chartEl.appendChild(bar);
+  // ===== Native Dialogs =====
+
+  function openSleepConfirmDialog({
+    title,
+    message,
+    confirmLabel = "Confirm",
+    confirmClass = "btn--danger",
+  }) {
+    const dialog = document.getElementById("sleepConfirmDialog");
+    const titleEl = document.getElementById("sleepConfirmTitle");
+    const msgEl = document.getElementById("sleepConfirmMessage");
+    const okBtn = document.getElementById("btnSleepConfirmOk");
+    const cancelBtn = document.getElementById("btnSleepConfirmCancel");
+
+    if (!dialog || typeof dialog.showModal !== "function") {
+      return Promise.resolve(window.confirm(message ? `${title}\n${message}` : title));
+    }
+
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) {
+      msgEl.textContent = message || "";
+      msgEl.hidden = !message;
+    }
+    if (okBtn) {
+      okBtn.textContent = confirmLabel;
+      okBtn.className = `btn ${confirmClass} sleep-action-btn`;
+    }
+
+    return new Promise((resolve) => {
+      const onClose = () => {
+        const accepted = dialog.returnValue === "confirm";
+        dialog.returnValue = "";
+        dialog.removeEventListener("close", onClose);
+        resolve(accepted);
+      };
+      dialog.returnValue = "";
+      dialog.addEventListener("close", onClose);
+      dialog.showModal();
+      cancelBtn?.focus();
     });
   }
 
-  if (debtEl) {
-    const recent = sleepData.slice(-7);
-    if (recent.length > 0) {
-      let debt = recent.reduce((sum, s) => sum + (8 - s.duration), 0);
-      if (debt > 0) {
-        debtEl.textContent = `-${debt.toFixed(1)} hrs`;
-        debtEl.style.color = "#ef4444"; // Red warning
+  function openManualDialog(prefill) {
+    const dialog = document.getElementById("sleepManualDialog");
+    const dateInput = document.getElementById("sleepManualDate");
+    const bedInput = document.getElementById("sleepBedtime");
+    const wakeInput = document.getElementById("sleepWakeTime");
+    const previewEl = document.getElementById("sleepManualPreview");
+    if (!dialog || !dateInput || !bedInput || !wakeInput) return;
+
+    if (prefill) {
+      dateInput.value = prefill.date || E.getLocalDateKey(new Date());
+      bedInput.value = prefill.bedtime || "";
+      wakeInput.value = prefill.waketime || "";
+    } else {
+      dateInput.value = E.getLocalDateKey(new Date());
+      bedInput.value = "";
+      wakeInput.value = "";
+    }
+    if (previewEl) previewEl.textContent = "";
+    updateManualPreview();
+
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+      bedInput.focus();
+    }
+  }
+
+  function updateManualPreview() {
+    const dateVal = document.getElementById("sleepManualDate")?.value;
+    const bedVal = document.getElementById("sleepBedtime")?.value;
+    const wakeVal = document.getElementById("sleepWakeTime")?.value;
+    const previewEl = document.getElementById("sleepManualPreview");
+    if (!previewEl) return;
+
+    if (!bedVal || !wakeVal) {
+      previewEl.textContent = "";
+      return;
+    }
+    const timing = E.computeSleepTiming(bedVal, wakeVal, dateVal || E.getLocalDateKey(new Date()));
+    if (!timing) {
+      previewEl.textContent = "";
+      return;
+    }
+    const warn = E.isUnusualDuration(timing.duration) ? " (unusual duration)" : "";
+    previewEl.textContent = `Calculated duration: ${E.formatDurationHM(timing.duration)}${warn}`;
+  }
+
+  function openEditDialog(recordId) {
+    const record = E.getRecordById(recordId);
+    if (!record) return;
+    const dialog = document.getElementById("sleepEditDialog");
+    const idInput = document.getElementById("sleepEditRecordId");
+    const dateInput = document.getElementById("sleepEditDate");
+    const bedInput = document.getElementById("sleepEditBedtime");
+    const wakeInput = document.getElementById("sleepEditWakeTime");
+    if (!dialog || !idInput || !dateInput || !bedInput || !wakeInput) return;
+
+    idInput.value = String(record.id);
+    dateInput.value = record.wakeDate || E.getLocalDateKey(new Date());
+    bedInput.value = E.parseTimeHHMM(record.bedtime)?.normalized || "";
+    wakeInput.value = E.parseTimeHHMM(record.waketime)?.normalized || "";
+
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+      bedInput.focus();
+    }
+  }
+
+  // ===== 1. Render DASH Tab =====
+
+  function renderDash(records, sortedDesc) {
+    const session = E.getActiveSession();
+    const last = sortedDesc.length > 0 ? sortedDesc[0] : null;
+
+    // Result card (shown after Wake Up)
+    const resultCard = document.getElementById("sleepResultCard");
+    if (resultCard) {
+      if (lastSavedLiveRecord && !session) {
+        const fresh = E.getRecordById(lastSavedLiveRecord.id) || lastSavedLiveRecord;
+        const meta = E.getScoreMeta(fresh.score);
+        resultCard.hidden = false;
+        const titleEl = document.getElementById("sleepResultTitle");
+        const durEl = document.getElementById("sleepResultDuration");
+        const timesEl = document.getElementById("sleepResultTimes");
+        const badgeEl = document.getElementById("sleepResultScoreBadge");
+        const numEl = document.getElementById("sleepResultScoreNum");
+        const lblEl = document.getElementById("sleepResultScoreLabel");
+        if (titleEl) titleEl.textContent = `Logged · ${E.formatRowDate(fresh.wakeDate)}`;
+        if (durEl) durEl.textContent = E.formatDurationHM(fresh.duration);
+        if (timesEl) timesEl.textContent = `${fresh.bedtime || "--:--"} – ${fresh.waketime || "--:--"}`;
+        if (badgeEl) badgeEl.className = `sleep-log-row__score-box ${meta.cls}`;
+        if (numEl) numEl.textContent = Number.isFinite(fresh.score) ? String(fresh.score) : "--";
+        if (lblEl) lblEl.textContent = meta.label;
       } else {
-        debtEl.textContent = `+${Math.abs(debt).toFixed(1)} hrs`;
-        debtEl.style.color = "#10b981"; // Green surplus
+        resultCard.hidden = true;
+      }
+    }
+
+    // Hero Ring & Live State
+    const heroProg = document.getElementById("sleepHeroProgress");
+    const heroSvg = document.getElementById("sleepHeroSvg");
+    const heroLabel = document.getElementById("sleepHeroLabel");
+    const heroDur = document.getElementById("sleepHeroDuration");
+    const heroSub = document.getElementById("sleepHeroSub");
+    const heroBed = document.getElementById("sleepHeroBedtime");
+    const heroWake = document.getElementById("sleepHeroWaketime");
+    const liveBanner = document.getElementById("sleepLiveBanner");
+    const liveSince = document.getElementById("sleepLiveSince");
+    const emptyState = document.getElementById("sleepEmptyState");
+    const ctaBtn = document.getElementById("btnSleepNow");
+    const cancelBtn = document.getElementById("btnSleepCancelSession");
+
+    if (session) {
+      const startTimeStr = E.formatTimeFromTs(session.startTs);
+      const elapsedMs = Math.max(0, Date.now() - session.startTs);
+      const elapsedHours = elapsedMs / 3600000;
+
+      if (heroLabel) heroLabel.textContent = "Sleep Duration";
+      if (heroDur) heroDur.textContent = E.formatDurationHM(elapsedHours);
+      if (heroSub) heroSub.textContent = `Sleeping since ${startTimeStr}`;
+      setRingProgress(heroProg, HERO_RING_C, elapsedHours / E.GOAL_HOURS);
+      if (heroSvg) {
+        heroSvg.setAttribute(
+          "aria-label",
+          `Active sleep session since ${startTimeStr}, ${E.formatDurationHM(elapsedHours)} elapsed`
+        );
+      }
+
+      if (liveBanner) liveBanner.hidden = false;
+      if (liveSince) liveSince.textContent = `Sleeping since ${startTimeStr}`;
+      const liveElapsed = document.getElementById("sleepLiveElapsed");
+      if (liveElapsed) liveElapsed.textContent = E.formatElapsedHMS(elapsedMs);
+      if (emptyState) emptyState.hidden = true;
+
+      if (heroBed) heroBed.textContent = startTimeStr;
+      if (heroWake) heroWake.textContent = "In progress";
+
+      if (ctaBtn) {
+        ctaBtn.textContent = "Wake Up";
+        ctaBtn.classList.add("sleep-primary-cta--active");
+      }
+      if (cancelBtn) cancelBtn.hidden = false;
+    } else if (last) {
+      const safeDur = Number.isFinite(last.duration) ? last.duration : 0;
+      const bedNorm = E.parseTimeHHMM(last.bedtime)?.normalized || "--:--";
+      const wakeNorm = E.parseTimeHHMM(last.waketime)?.normalized || "--:--";
+
+      if (heroLabel) heroLabel.textContent = "Sleep Duration";
+      if (heroDur) heroDur.textContent = E.formatDurationHM(safeDur);
+      if (heroSub) heroSub.textContent = `Goal: ${E.GOAL_HOURS}h · ${E.formatRowDate(last.wakeDate)}`;
+      setRingProgress(heroProg, HERO_RING_C, safeDur / E.GOAL_HOURS);
+      if (heroSvg) {
+        heroSvg.setAttribute(
+          "aria-label",
+          `Last night sleep duration: ${E.formatDurationHM(safeDur)} of 8 hour goal`
+        );
+      }
+
+      if (liveBanner) liveBanner.hidden = true;
+      if (emptyState) emptyState.hidden = true;
+      if (heroBed) heroBed.textContent = bedNorm;
+      if (heroWake) heroWake.textContent = wakeNorm;
+
+      if (ctaBtn) {
+        ctaBtn.textContent = "Sleep Now";
+        ctaBtn.classList.remove("sleep-primary-cta--active");
+      }
+      if (cancelBtn) cancelBtn.hidden = true;
+    } else {
+      if (heroLabel) heroLabel.textContent = "Sleep Duration";
+      if (heroDur) heroDur.textContent = "--";
+      if (heroSub) heroSub.textContent = `Goal: ${E.GOAL_HOURS}h`;
+      setRingProgress(heroProg, HERO_RING_C, 0);
+      if (heroSvg) heroSvg.setAttribute("aria-label", "No sleep logged yet");
+
+      if (liveBanner) liveBanner.hidden = true;
+      if (emptyState) emptyState.hidden = false;
+      if (heroBed) heroBed.textContent = "--:--";
+      if (heroWake) heroWake.textContent = "--:--";
+
+      if (ctaBtn) {
+        ctaBtn.textContent = "Sleep Now";
+        ctaBtn.classList.remove("sleep-primary-cta--active");
+      }
+      if (cancelBtn) cancelBtn.hidden = true;
+    }
+
+    // Sleep Score Card
+    const scoreProg = document.getElementById("sleepDashScoreProgress");
+    const scoreSvg = document.getElementById("sleepDashScoreSvg");
+    const scoreVal = document.getElementById("sleepDashScoreVal");
+    const scoreLbl = document.getElementById("sleepDashScoreLabel");
+    const scoreNote = document.getElementById("sleepDashScoreNote");
+
+    if (last && Number.isFinite(last.score)) {
+      const meta = E.getScoreMeta(last.score);
+      setRingProgress(scoreProg, SCORE_RING_C, last.score / 100);
+      if (scoreProg) scoreProg.style.stroke = scoreStrokeColor(meta.key);
+      if (scoreVal) scoreVal.textContent = String(last.score);
+      if (scoreLbl) {
+        scoreLbl.textContent = meta.label;
+        scoreLbl.className = `sleep-score-badge ${meta.cls}`;
+      }
+      if (scoreNote) {
+        scoreNote.textContent = `Last logged night (${E.formatRowDate(last.wakeDate)}): ${E.formatDurationHM(last.duration)}`;
+      }
+      if (scoreSvg) {
+        scoreSvg.setAttribute("aria-label", `Sleep score ${last.score} out of 100, ${meta.label}`);
       }
     } else {
-      debtEl.textContent = "0.0 hrs";
-      debtEl.style.color = "var(--text-secondary)";
+      setRingProgress(scoreProg, SCORE_RING_C, 0);
+      if (scoreProg) scoreProg.style.stroke = "var(--border)";
+      if (scoreVal) scoreVal.textContent = "--";
+      if (scoreLbl) {
+        scoreLbl.textContent = "No data yet";
+        scoreLbl.className = "sleep-score-badge";
+      }
+      if (scoreNote) {
+        scoreNote.textContent = "Based on duration vs. 8h goal and bedtime consistency.";
+      }
+      if (scoreSvg) scoreSvg.setAttribute("aria-label", "No sleep score yet");
+    }
+
+    // 3 Mini Cards (7 days)
+    const weekly = E.computeWeeklyStats(records);
+    const miniAvg = document.getElementById("sleepMiniAvgDur");
+    const miniDebt = document.getElementById("sleepMiniDebt");
+    const miniDebtSub = document.getElementById("sleepMiniDebtSub");
+    const miniCons = document.getElementById("sleepMiniConsistency");
+    const miniConsSub = document.getElementById("sleepMiniConsistencySub");
+
+    if (miniAvg) {
+      miniAvg.textContent =
+        weekly.avgDuration !== null ? E.formatDurationHM(weekly.avgDuration) : "--";
+    }
+
+    if (miniDebt) {
+      miniDebt.classList.remove("sleep-text--debt", "sleep-text--surplus");
+      if (weekly.debtHours === null) {
+        miniDebt.textContent = "--";
+        if (miniDebtSub) miniDebtSub.textContent = "7 days";
+      } else if (weekly.debtHours > 0.05) {
+        miniDebt.textContent = `${E.formatDurationCompact(weekly.debtHours)} debt`;
+        miniDebt.classList.add("sleep-text--debt");
+        if (miniDebtSub) miniDebtSub.textContent = `${weekly.loggedDays}d logged`;
+      } else if (weekly.debtHours < -0.05) {
+        miniDebt.textContent = `${E.formatDurationCompact(Math.abs(weekly.debtHours))} surplus`;
+        miniDebt.classList.add("sleep-text--surplus");
+        if (miniDebtSub) miniDebtSub.textContent = `${weekly.loggedDays}d logged`;
+      } else {
+        miniDebt.textContent = "0m surplus";
+        miniDebt.classList.add("sleep-text--surplus");
+        if (miniDebtSub) miniDebtSub.textContent = `${weekly.loggedDays}d logged`;
+      }
+    }
+
+    if (miniCons) {
+      if (weekly.consistency.hasEnoughData) {
+        miniCons.textContent = `${weekly.consistency.percentage}%`;
+        if (miniConsSub) miniConsSub.textContent = "7 days";
+      } else {
+        miniCons.textContent = "--";
+        if (miniConsSub) miniConsSub.textContent = "Need 3+ nights";
+      }
+    }
+
+    syncLiveTimer();
+  }
+
+  // ===== 2. Render LOG Tab (Sleep Journal) =====
+
+  function renderJournal(sortedDesc) {
+    document.querySelectorAll("#sleepLogFilters .sleep-filter-chip").forEach((chip) => {
+      const isActive = chip.getAttribute("data-sleep-range") === logFilter;
+      chip.classList.toggle("active", isActive);
+      chip.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+
+    const listEl = document.getElementById("sleepRecordsList");
+    if (!listEl) return;
+
+    let filtered = sortedDesc;
+    if (logFilter === "7" || logFilter === "30") {
+      const allowedKeys = new Set(E.getLastNDaysKeys(parseInt(logFilter, 10)));
+      filtered = sortedDesc.filter((r) => allowedKeys.has(r.wakeDate));
+    }
+
+    if (filtered.length === 0) {
+      listEl.innerHTML =
+        '<p class="sleep-empty-state">No sleep records in this period.</p>';
+      return;
+    }
+
+    const groups = new Map();
+    filtered.forEach((rec) => {
+      const key = rec.wakeDate || "unknown";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(rec);
+    });
+
+    const parts = [];
+    groups.forEach((recs, dateKey) => {
+      parts.push('<div class="sleep-date-group">');
+      parts.push(`<div class="sleep-date-group__header">${escapeHtml(E.formatGroupDate(dateKey))}</div>`);
+
+      recs.forEach((s) => {
+        const safeDur = Number.isFinite(s.duration) ? s.duration : 0;
+        const safeScore = Number.isFinite(s.score) ? s.score : 0;
+        const scoreMeta = E.getScoreMeta(safeScore);
+        const parsedBed = E.parseTimeHHMM(s.bedtime);
+        const parsedWake = E.parseTimeHHMM(s.waketime);
+        const timeRange =
+          parsedBed && parsedWake
+            ? `${parsedBed.normalized} – ${parsedWake.normalized}`
+            : "Invalid time";
+        const durLabel = E.formatDurationHM(safeDur);
+
+        let durColor = "var(--warning)";
+        if (safeDur >= 7 && safeDur <= 9) durColor = "var(--success)";
+        else if (safeDur < 6 || safeDur > 11) durColor = "var(--danger)";
+
+        const safeId = escapeHtml(String(s.id));
+        const rowDate = escapeHtml(E.formatRowDate(s.wakeDate));
+
+        parts.push(`
+          <div class="stat-card sleep-log-row${s.needsReview ? " sleep-log-row--review" : ""}" data-sleep-id="${safeId}">
+            <button
+              type="button"
+              class="sleep-log-row__body"
+              data-sleep-action="edit"
+              data-sleep-id="${safeId}"
+              aria-label="Edit sleep record for ${rowDate}, ${escapeHtml(durLabel)}"
+            >
+              <div class="sleep-log-row__info">
+                <div class="sleep-log-row__date-line">
+                  <strong class="sleep-log-row__date">${rowDate}</strong>
+                  ${s.needsReview ? '<span class="sleep-review-badge">Check this</span>' : ""}
+                </div>
+                <small class="sleep-log-row__meta" style="color:${durColor};">
+                  ${escapeHtml(durLabel)}
+                  <span class="sleep-log-row__times">· ${escapeHtml(timeRange)}</span>
+                </small>
+              </div>
+              <div class="sleep-log-row__score-box ${scoreMeta.cls}">
+                <span class="sleep-log-row__score-num">${safeScore}</span>
+                <span class="sleep-log-row__score-label">${escapeHtml(scoreMeta.label)}</span>
+              </div>
+            </button>
+            <button
+              type="button"
+              class="sleep-delete-btn"
+              data-sleep-action="delete"
+              data-sleep-id="${safeId}"
+              aria-label="Delete sleep record for ${rowDate}"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+              </svg>
+            </button>
+          </div>
+        `);
+      });
+
+      parts.push("</div>");
+    });
+
+    listEl.innerHTML = parts.join("");
+  }
+
+  // ===== 3. Render STATS Tab =====
+
+  function renderBarChart(periodData) {
+    const chartEl = document.getElementById("sleepBarChart");
+    const titleEl = document.getElementById("sleepBarChartTitle");
+    if (!chartEl) return;
+
+    const isScore = statsMetric === "score";
+    if (titleEl) {
+      titleEl.textContent = isScore ? "Sleep Score" : "Sleep Duration";
+    }
+
+    const buckets = periodData.buckets || [];
+    const values = buckets.map((b) => (b.hasData ? (isScore ? b.score : b.duration) : 0));
+    const maxVal = isScore ? 100 : Math.max(10, Math.ceil(Math.max(0, ...values) + 1));
+    const goalBottomPct = isScore ? null : (E.GOAL_HOURS / maxVal) * 100;
+    const colCount = Math.max(1, buckets.length);
+
+    let html = '<div class="sleep-trend-plot">';
+    if (!isScore && goalBottomPct !== null) {
+      html += `<div class="sleep-trend-goal-line" style="bottom:${goalBottomPct}%;"><span class="sleep-trend-goal-tag">8h</span></div>`;
+    }
+    html += `<div class="sleep-trend-bars" style="grid-template-columns:repeat(${colCount}, minmax(0, 1fr));">`;
+
+    buckets.forEach((b) => {
+      const val = isScore ? b.score : b.duration;
+      const hasData = b.hasData && Number.isFinite(val);
+      const heightPct = hasData ? Math.min(100, (val / maxVal) * 100) : 0;
+      const barStyle = hasData ? `height:${Math.max(6, heightPct)}%;` : "height:4px;";
+      const valText = hasData
+        ? (isScore ? String(Math.round(val)) : `${val.toFixed(1)}h`)
+        : "-";
+
+      html += `
+        <div class="sleep-trend-col">
+          <div class="sleep-trend-bar${hasData ? "" : " sleep-trend-bar--empty"}" style="${barStyle}" title="${escapeHtml(b.tooltip || "")}">
+            <span class="sleep-trend-val${hasData ? "" : " sleep-trend-val--empty"}">${escapeHtml(valText)}</span>
+          </div>
+        </div>
+      `;
+    });
+
+    html += "</div></div>";
+    html += `<div class="sleep-trend-labels" style="grid-template-columns:repeat(${colCount}, minmax(0, 1fr));">`;
+    buckets.forEach((b) => {
+      html += `<div class="sleep-trend-day">${escapeHtml(b.label)}</div>`;
+    });
+    html += "</div>";
+
+    chartEl.innerHTML = html;
+  }
+
+  function renderTrendLineChart(periodData) {
+    const wrapEl = document.getElementById("sleepTrendLineChart");
+    const badgeEl = document.getElementById("sleepTrendMetricBadge");
+    if (!wrapEl) return;
+
+    const isScore = statsMetric === "score";
+    if (badgeEl) badgeEl.textContent = isScore ? "Score" : "Duration";
+
+    const buckets = periodData.buckets || [];
+    const validPoints = buckets
+      .map((b, idx) => ({
+        idx,
+        label: b.label,
+        val: b.hasData ? (isScore ? b.score : b.duration) : null,
+      }))
+      .filter((p) => Number.isFinite(p.val));
+
+    if (validPoints.length === 0) {
+      wrapEl.innerHTML = '<p class="sleep-empty-state">No sleep data in this period.</p>';
+      return;
+    }
+
+    const W = 320;
+    const H = 152;
+    const padL = 24;
+    const padR = 20;
+    const padT = 22;
+    const padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const maxVal = isScore
+      ? 100
+      : Math.max(10, Math.ceil(Math.max(8, ...validPoints.map((p) => p.val)) + 1));
+
+    const n = buckets.length;
+    const xForIndex = (i) => (n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+    const yForVal = (v) => padT + plotH - (Math.max(0, Math.min(maxVal, v)) / maxVal) * plotH;
+
+    const coords = validPoints.map((p) => ({
+      ...p,
+      x: xForIndex(p.idx),
+      y: yForVal(p.val),
+    }));
+
+    const linePath = coords
+      .map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+      .join(" ");
+
+    const areaPath =
+      coords.length >= 2
+        ? `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+        : "";
+
+    const goalY = !isScore ? yForVal(E.GOAL_HOURS) : null;
+
+    let svg = `
+      <svg class="sleep-line-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sleep ${isScore ? "score" : "duration"} trend line chart">
+        <defs>
+          <linearGradient id="sleepLineStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="var(--primary)"></stop>
+            <stop offset="100%" stop-color="var(--accent)"></stop>
+          </linearGradient>
+          <linearGradient id="sleepLineFill" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.24"></stop>
+            <stop offset="100%" stop-color="var(--primary)" stop-opacity="0"></stop>
+          </linearGradient>
+        </defs>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" class="sleep-svg-axis"></line>
+        <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" class="sleep-svg-grid"></line>
+    `;
+
+    if (goalY !== null) {
+      svg += `
+        <line x1="${padL}" y1="${goalY.toFixed(1)}" x2="${W - padR}" y2="${goalY.toFixed(1)}" class="sleep-svg-goal"></line>
+        <text x="${W - padR}" y="${(goalY - 4).toFixed(1)}" text-anchor="end" class="sleep-svg-goal-text">8h</text>
+      `;
+    }
+
+    if (areaPath) {
+      svg += `<path d="${areaPath}" fill="url(#sleepLineFill)"></path>`;
+    }
+    if (coords.length >= 2) {
+      svg += `<path d="${linePath}" fill="none" stroke="url(#sleepLineStroke)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>`;
+    }
+
+    coords.forEach((c) => {
+      const lbl = isScore ? String(Math.round(c.val)) : `${c.val.toFixed(1)}h`;
+      svg += `
+        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" class="sleep-svg-dot"></circle>
+        <text x="${c.x.toFixed(1)}" y="${Math.max(12, c.y - 9).toFixed(1)}" text-anchor="middle" class="sleep-svg-val">${escapeHtml(lbl)}</text>
+      `;
+    });
+
+    buckets.forEach((b, idx) => {
+      const x = xForIndex(idx);
+      svg += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" class="sleep-svg-xlabel">${escapeHtml(b.label)}</text>`;
+    });
+
+    svg += "</svg>";
+    wrapEl.innerHTML = svg;
+  }
+
+  function renderHeatmap(records) {
+    const gridEl = document.getElementById("sleepHeatmapGrid");
+    const monthLbl = document.getElementById("sleepCalMonthLabel");
+    const detailEl = document.getElementById("sleepCalDayDetail");
+    if (!gridEl) return;
+
+    const mapData = E.computeMonthHeatmap(records, calYear, calMonth);
+    if (monthLbl) monthLbl.textContent = mapData.monthLabel;
+
+    const cells = [];
+    for (let i = 0; i < mapData.leadingBlanks; i++) {
+      cells.push('<span class="sleep-cal-blank" aria-hidden="true"></span>');
+    }
+
+    let selectedDayObj = null;
+    mapData.days.forEach((d) => {
+      const qualityCls = d.hasData ? `sleep-cal-cell--${d.meta.key}` : "sleep-cal-cell--empty";
+      const todayCls = d.isToday ? " sleep-cal-cell--today" : "";
+      const isSelected = selectedCalDateKey === d.dateKey;
+      const selCls = isSelected ? " sleep-cal-cell--selected" : "";
+      if (isSelected) selectedDayObj = d;
+
+      const ariaDesc = d.hasData
+        ? `${E.formatRowDate(d.dateKey)}, ${E.formatDurationHM(d.totalDuration)}, Score ${d.score} ${d.meta.label}`
+        : `${E.formatRowDate(d.dateKey)}, no sleep logged`;
+
+      cells.push(`
+        <button
+          type="button"
+          class="sleep-cal-cell ${qualityCls}${todayCls}${selCls}"
+          data-cal-date="${d.dateKey}"
+          aria-pressed="${isSelected ? "true" : "false"}"
+          aria-label="${escapeHtml(ariaDesc)}"
+        >
+          <span>${d.dayNum}</span>
+        </button>
+      `);
+    });
+
+    gridEl.innerHTML = cells.join("");
+
+    if (detailEl) {
+      if (!selectedDayObj) {
+        detailEl.hidden = true;
+        detailEl.innerHTML = "";
+      } else {
+        detailEl.hidden = false;
+        const headerStr = escapeHtml(E.formatGroupDate(selectedDayObj.dateKey));
+        if (!selectedDayObj.hasData) {
+          detailEl.innerHTML = `
+            <div class="sleep-cal-detail__head">
+              <strong>${headerStr}</strong>
+            </div>
+            <p class="sleep-cal-detail__empty">No sleep recorded on this day.</p>
+          `;
+        } else {
+          const rowsHtml = selectedDayObj.records
+            .map((r) => {
+              const meta = E.getScoreMeta(r.score);
+              const bed = E.parseTimeHHMM(r.bedtime)?.normalized || "--:--";
+              const wake = E.parseTimeHHMM(r.waketime)?.normalized || "--:--";
+              return `
+                <div class="sleep-cal-detail__row">
+                  <div>
+                    <div class="sleep-cal-detail__dur">
+                      <strong>${escapeHtml(E.formatDurationHM(r.duration))}</strong>
+                      ${r.needsReview ? '<span class="sleep-review-badge">Check this</span>' : ""}
+                    </div>
+                    <span class="sleep-cal-detail__times">${escapeHtml(bed)} – ${escapeHtml(wake)}</span>
+                  </div>
+                  <div class="sleep-cal-detail__actions">
+                    <span class="sleep-band-pill ${meta.cls}">${r.score} ${escapeHtml(meta.label)}</span>
+                    <button
+                      type="button"
+                      class="btn btn--ghost sleep-cal-edit-btn"
+                      data-cal-edit="${escapeHtml(String(r.id))}"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+
+          detailEl.innerHTML = `
+            <div class="sleep-cal-detail__head">
+              <strong>${headerStr}</strong>
+              <span class="sleep-cal-detail__total">Total: ${escapeHtml(E.formatDurationHM(selectedDayObj.totalDuration))}</span>
+            </div>
+            ${rowsHtml}
+          `;
+        }
+      }
     }
   }
 
-  if (regText && regBar) {
-    if (sleepData.length < 2) {
-      regText.textContent = "Need more data";
-      regBar.style.width = "0%";
+  function renderStats(records) {
+    // Update toggles
+    document.querySelectorAll("#sleepPeriodToggle .sleep-segmented__btn").forEach((btn) => {
+      const isActive = btn.getAttribute("data-sleep-period") === statsPeriod;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+
+    document.querySelectorAll("#sleepChartMetricToggle .sleep-sub-toggle__btn").forEach((btn) => {
+      const isActive = btn.getAttribute("data-sleep-metric") === statsMetric;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+
+    const todayKey = E.getLocalDateKey(new Date());
+    const nextBtn = document.getElementById("btnSleepPeriodNext");
+    if (nextBtn) {
+      if (statsPeriod === "month") {
+        const aDt = E.parseDateKey(statsAnchorKey) || new Date();
+        const tDt = E.parseDateKey(todayKey) || new Date();
+        const isCurrentOrFutureMonth =
+          aDt.getFullYear() > tDt.getFullYear() ||
+          (aDt.getFullYear() === tDt.getFullYear() && aDt.getMonth() >= tDt.getMonth());
+        nextBtn.disabled = isCurrentOrFutureMonth;
+      } else {
+        nextBtn.disabled = statsAnchorKey >= todayKey;
+      }
+    }
+
+    const periodData = E.computePeriodStats(records, statsPeriod, statsAnchorKey);
+
+    const periodTitleEl = document.getElementById("sleepPeriodTitle");
+    if (periodTitleEl) periodTitleEl.textContent = periodData.periodTitle;
+
+    // Summary Card
+    const sum = periodData.summary;
+    const scoreProg = document.getElementById("sleepStatsScoreProgress");
+    const scoreSvg = document.getElementById("sleepStatsScoreSvg");
+    const scoreVal = document.getElementById("sleepStatsScoreVal");
+    const scoreLbl = document.getElementById("sleepStatsScoreLabel");
+    const avgDurEl = document.getElementById("sleepStatsAvgDur");
+    const avgBedEl = document.getElementById("sleepStatsAvgBed");
+    const avgWakeEl = document.getElementById("sleepStatsAvgWake");
+
+    if (sum.avgScore !== null) {
+      setRingProgress(scoreProg, SCORE_RING_C, sum.avgScore / 100);
+      if (scoreProg) scoreProg.style.stroke = scoreStrokeColor(sum.scoreMeta.key);
+      if (scoreVal) scoreVal.textContent = String(sum.avgScore);
+      if (scoreLbl) scoreLbl.textContent = sum.scoreMeta.label;
+      if (scoreSvg) {
+        scoreSvg.setAttribute(
+          "aria-label",
+          `Average sleep score ${sum.avgScore} out of 100, ${sum.scoreMeta.label}`
+        );
+      }
     } else {
-      const recent = sleepData.slice(-7);
-      const avg =
-        recent.reduce((sum, s) => sum + s.duration, 0) / recent.length;
-      const variance =
-        recent.reduce((sum, s) => sum + Math.abs(s.duration - avg), 0) /
-        recent.length;
+      setRingProgress(scoreProg, SCORE_RING_C, 0);
+      if (scoreProg) scoreProg.style.stroke = "var(--border)";
+      if (scoreVal) scoreVal.textContent = "--";
+      if (scoreLbl) scoreLbl.textContent = "--";
+      if (scoreSvg) scoreSvg.setAttribute("aria-label", "No sleep score for this period");
+    }
 
-      let regularity = 100 - variance * 20;
-      regularity = Math.max(10, Math.min(100, Math.round(regularity)));
+    if (avgDurEl) avgDurEl.textContent = sum.avgDuration !== null ? E.formatDurationHM(sum.avgDuration) : "--";
+    if (avgBedEl) avgBedEl.textContent = sum.avgBedtime || "--:--";
+    if (avgWakeEl) avgWakeEl.textContent = sum.avgWakeup || "--:--";
 
-      regText.textContent = `${regularity}%`;
-      regBar.style.width = `${regularity}%`;
+    // Bar & Trend Line Charts
+    renderBarChart(periodData);
+    renderTrendLineChart(periodData);
 
-      if (regularity > 80) regBar.style.background = "#10b981";
-      else if (regularity < 50) regBar.style.background = "#ef4444";
-      else regBar.style.background = "#f59e0b";
+    // Calendar Heatmap
+    renderHeatmap(records);
+
+    // Weekly Sleep Debt & Consistency (both require >= 3 nights)
+    const weekly = E.computeWeeklyStats(records);
+    const debtEl = document.getElementById("sleepDebtDisplay");
+    const debtSubEl = document.getElementById("sleepDebtSubtext");
+    if (debtEl) {
+      debtEl.classList.remove("sleep-text--debt", "sleep-text--surplus");
+      if (!weekly.hasEnoughForDebt) {
+        debtEl.textContent = "Log at least 3 nights";
+        debtEl.style.color = "var(--text-secondary)";
+        if (debtSubEl) {
+          debtSubEl.textContent = `${weekly.loggedDays} of 3 nights logged in the last 7 days`;
+        }
+      } else {
+        debtEl.style.color = "";
+        const debt = weekly.debtHours;
+        if (debt > 0.05) {
+          debtEl.textContent = `${E.formatDurationCompact(debt)} debt`;
+          debtEl.classList.add("sleep-text--debt");
+        } else if (debt < -0.05) {
+          debtEl.textContent = `${E.formatDurationCompact(Math.abs(debt))} surplus`;
+          debtEl.classList.add("sleep-text--surplus");
+        } else {
+          debtEl.textContent = "0m surplus";
+          debtEl.classList.add("sleep-text--surplus");
+        }
+        if (debtSubEl) {
+          debtSubEl.textContent = `Based on ${weekly.loggedDays} logged nights (${E.formatDurationHM(weekly.totalSlept)} total)`;
+        }
+      }
+    }
+
+    const regText = document.getElementById("sleepRegularityText");
+    const regBar = document.getElementById("sleepRegularityBar");
+    if (regText && regBar) {
+      if (!weekly.consistency.hasEnoughData) {
+        regText.textContent = "Log at least 3 nights";
+        regText.style.color = "var(--text-secondary)";
+        regBar.style.width = "0%";
+        regBar.style.background = "var(--primary)";
+      } else {
+        const pct = weekly.consistency.percentage;
+        const meta = E.getScoreMeta(pct);
+        const col = scoreStrokeColor(meta.key);
+        regText.textContent = `${pct}%`;
+        regText.style.color = col;
+        regBar.style.width = `${pct}%`;
+        regBar.style.background = col;
+      }
+    }
+
+    // Rule-Based Insight Card (only visible when supported by data)
+    const insightCard = document.getElementById("sleepInsightCard");
+    const insightTitle = document.getElementById("sleepInsightTitle");
+    const insightDetail = document.getElementById("sleepInsightDetail");
+    const insight = E.computeInsight(records);
+    if (insightCard) {
+      if (insight) {
+        insightCard.hidden = false;
+        insightCard.dataset.tone = insight.tone || "info";
+        if (insightTitle) insightTitle.textContent = insight.title;
+        if (insightDetail) insightDetail.textContent = insight.detail;
+      } else {
+        insightCard.hidden = true;
+      }
     }
   }
-}
 
-document.getElementById("btnLogSleep")?.addEventListener("click", () => {
-  const bedtime = document.getElementById("sleepBedtime").value;
-  const waketime = document.getElementById("sleepWakeTime").value;
+  // ===== Master Render =====
 
-  if (!bedtime || !waketime) {
-    alert("Please enter both Bedtime and Wake-up Time.");
-    return;
+  function renderAll() {
+    const records = E.getRecords();
+    const sortedDesc = E.getSortedRecordsDesc(records);
+    renderDash(records, sortedDesc);
+    renderJournal(sortedDesc);
+    renderStats(records);
   }
 
-  const activeTags = Array.from(
-    document.querySelectorAll("#sleepHabitTags .habit-tag-btn.active"),
-  ).map((btn) => btn.getAttribute("data-tag"));
+  // Subscribe so every recalculateAll() instantly refreshes Dash, Log, and Stats
+  E.subscribe(renderAll);
 
-  let bedParts = bedtime.split(":");
-  let wakeParts = waketime.split(":");
-  let bedDate = new Date();
-  bedDate.setHours(bedParts[0], bedParts[1], 0);
+  // ===== Event Wiring (Single delegated bindings) =====
 
-  let wakeDate = new Date();
-  wakeDate.setHours(wakeParts[0], wakeParts[1], 0);
-
-  if (wakeDate < bedDate) {
-    wakeDate.setDate(wakeDate.getDate() + 1);
+  // Light-dismiss fallback for browsers without native <dialog closedby="any">
+  if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+    const isOutsideDialog = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    document.querySelectorAll('dialog.sleep-dialog[closedby="any"]').forEach((dialog) => {
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (e) => {
+        pressedOutside = isOutsideDialog(e, dialog);
+      });
+      dialog.addEventListener("pointerup", (e) => {
+        if (pressedOutside && isOutsideDialog(e, dialog)) dialog.close();
+      });
+    });
   }
 
-  let duration = (wakeDate - bedDate) / (1000 * 60 * 60);
-  let score = calculateSleepScore(duration, activeTags);
+  // Dash: Sleep Now / Wake Up
+  document.getElementById("btnSleepNow")?.addEventListener("click", async () => {
+    const active = E.getActiveSession();
+    if (!active) {
+      lastSavedLiveRecord = null;
+      E.startActiveSession(Date.now());
+      renderAll();
+      return;
+    }
 
-  sleepData.push({
-    id: Date.now(),
-    date: new Date().toLocaleDateString(),
-    bedtime,
-    waketime,
-    duration,
-    score,
-    habits: activeTags,
+    // Ending live session ("Wake Up")
+    const endTs = Date.now();
+    const timing = E.computeLiveSessionTiming(active.startTs, endTs);
+    if (!timing) {
+      E.clearActiveSession();
+      stopLiveTimer();
+      renderAll();
+      return;
+    }
+
+    let confirmedUnusual = false;
+    if (timing.duration < E.UNUSUAL_MIN_HOURS) {
+      const saveShort = await openSleepConfirmDialog({
+        title: "Short Sleep Session",
+        message: `This session is under 30 minutes (${E.formatDurationHM(timing.duration)}). Save anyway?`,
+        confirmLabel: "Save anyway",
+        confirmClass: "btn--primary",
+      });
+      if (!saveShort) return;
+      confirmedUnusual = true;
+    } else if (timing.duration > E.UNUSUAL_MAX_HOURS) {
+      const saveLong = await openSleepConfirmDialog({
+        title: "Unusual Sleep Duration",
+        message: `This session is over 14 hours (${E.formatDurationHM(timing.duration)}). Save anyway?`,
+        confirmLabel: "Save anyway",
+        confirmClass: "btn--primary",
+      });
+      if (!saveLong) return;
+      confirmedUnusual = true;
+    }
+
+    E.clearActiveSession();
+    stopLiveTimer();
+    const saved = E.addRecord(timing, { confirmedUnusual, source: "live" });
+    lastSavedLiveRecord = saved;
+    renderAll();
   });
 
-  localStorage.setItem("lifeflow_premium_sleep", JSON.stringify(sleepData));
-
-  document.getElementById("sleepBedtime").value = "";
-  document.getElementById("sleepWakeTime").value = "";
-  document
-    .querySelectorAll("#sleepHabitTags .habit-tag-btn")
-    .forEach((btn) => btn.classList.remove("active"));
-
-  renderSleep();
-  alert("Sleep log saved successfully!");
-});
-
-document.getElementById("btnResetSleepData")?.addEventListener("click", () => {
-  if (confirm("Are you sure you want to delete all premium sleep data?")) {
-    localStorage.removeItem("lifeflow_premium_sleep");
-    sleepData = [];
-    renderSleep();
-  }
-});
-
-// Sleep Aids Audio Logic
-const sleepAudio = document.getElementById("sleepAudioPlayer");
-const audioBtns = {
-  btnSoundRain: document.getElementById("btnSoundRain"),
-  btnSoundDeep: document.getElementById("btnSoundDeep"),
-  btnSoundTheta: document.getElementById("btnSoundTheta"),
-  btnSoundZen: document.getElementById("btnSoundZen"),
-  btnSoundBinaural: document.getElementById("btnSoundBinaural"),
-  btnSoundAstral: document.getElementById("btnSoundAstral"),
-};
-
-const playSleepSound = (url, activeBtnId) => {
-  if (sleepAudio) {
-    // Reset button styles
-    Object.values(audioBtns).forEach((btn) => {
-      if (btn) {
-        btn.style.backgroundColor = "transparent";
-        btn.style.color = "var(--primary)";
-      }
+  // Dash: Cancel active sleep session
+  document.getElementById("btnSleepCancelSession")?.addEventListener("click", async () => {
+    const confirmed = await openSleepConfirmDialog({
+      title: "Cancel sleep session?",
+      message: "Your current live sleep timer will be discarded without saving.",
+      confirmLabel: "Discard",
+      confirmClass: "btn--danger",
     });
+    if (confirmed) {
+      E.clearActiveSession();
+      stopLiveTimer();
+      renderAll();
+    }
+  });
 
-    // Highlight active button
-    const activeBtn = audioBtns[activeBtnId];
-    if (activeBtn) {
-      activeBtn.style.backgroundColor = "var(--primary)";
-      activeBtn.style.color = "#ffffff";
+  // Dash: Dismiss Wake-up Result Card
+  document.getElementById("btnDismissSleepResult")?.addEventListener("click", () => {
+    lastSavedLiveRecord = null;
+    const card = document.getElementById("sleepResultCard");
+    if (card) card.hidden = true;
+  });
+
+  // Dash: Open Manual Log Bottom Sheet
+  document.getElementById("btnOpenManualSleep")?.addEventListener("click", () => {
+    openManualDialog();
+  });
+
+  // Dash: Sleep Score Info (i) Bottom Sheet
+  document.getElementById("btnSleepScoreInfo")?.addEventListener("click", () => {
+    const dialog = document.getElementById("sleepScoreInfoDialog");
+    if (dialog && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+  });
+
+  // Manual Log Sheet Handlers
+  document.getElementById("btnSleepManualClose")?.addEventListener("click", () => {
+    document.getElementById("sleepManualDialog")?.close();
+  });
+  document.getElementById("btnSleepManualCancel")?.addEventListener("click", () => {
+    document.getElementById("sleepManualDialog")?.close();
+  });
+  document.getElementById("sleepManualDate")?.addEventListener("input", updateManualPreview);
+  document.getElementById("sleepBedtime")?.addEventListener("input", updateManualPreview);
+  document.getElementById("sleepWakeTime")?.addEventListener("input", updateManualPreview);
+
+  document.getElementById("sleepManualForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const dateVal = document.getElementById("sleepManualDate")?.value || E.getLocalDateKey(new Date());
+    const bedVal = document.getElementById("sleepBedtime")?.value;
+    const wakeVal = document.getElementById("sleepWakeTime")?.value;
+
+    const timing = E.computeSleepTiming(bedVal, wakeVal, dateVal);
+    if (!timing) return;
+
+    const manualDialog = document.getElementById("sleepManualDialog");
+    let confirmedUnusual = false;
+
+    if (E.isUnusualDuration(timing.duration)) {
+      manualDialog?.close();
+      const saveAnyway = await openSleepConfirmDialog({
+        title: "Unusual Sleep Duration",
+        message: `This looks unusual (${E.formatDurationHM(timing.duration)}). Save anyway?`,
+        confirmLabel: "Save anyway",
+        confirmClass: "btn--primary",
+      });
+      if (!saveAnyway) {
+        openManualDialog({ date: dateVal, bedtime: bedVal, waketime: wakeVal });
+        return;
+      }
+      confirmedUnusual = true;
+    } else {
+      manualDialog?.close();
     }
 
-    // Add error handling on the audio element
-    sleepAudio.onerror = () => {
-      console.warn("Failed to load audio from:", url);
-    };
+    E.addRecord(timing, { confirmedUnusual, source: "manual" });
+  });
 
-    // Smoothly reset player state before loading the new URL
-    sleepAudio.pause();
-    sleepAudio.currentTime = 0;
-    
-    sleepAudio.src = url;
-    sleepAudio.volume = 1.0;
-    sleepAudio.style.display = "block";
-    sleepAudio.play().catch((e) => console.warn("Audio playback failed:", e));
+  // Journal: Filter Chips (7 Days | 30 Days | All)
+  document.getElementById("sleepLogFilters")?.addEventListener("click", (e) => {
+    const chip = e.target.closest(".sleep-filter-chip");
+    if (!chip) return;
+    const range = chip.getAttribute("data-sleep-range");
+    if (range && range !== logFilter) {
+      logFilter = range;
+      renderJournal(E.getSortedRecordsDesc());
+    }
+  });
+
+  // Journal: Delegated Edit & Delete handlers
+  document.getElementById("sleepRecordsList")?.addEventListener("click", async (e) => {
+    const delBtn = e.target.closest('[data-sleep-action="delete"]');
+    if (delBtn) {
+      const id = delBtn.getAttribute("data-sleep-id");
+      const rec = E.getRecordById(id);
+      if (!rec) return;
+      const bed = E.parseTimeHHMM(rec.bedtime)?.normalized || "--:--";
+      const wake = E.parseTimeHHMM(rec.waketime)?.normalized || "--:--";
+      const confirmed = await openSleepConfirmDialog({
+        title: "Delete this sleep record?",
+        message: `${E.formatRowDate(rec.wakeDate)} · ${E.formatDurationHM(rec.duration)} (${bed} – ${wake})`,
+        confirmLabel: "Delete",
+        confirmClass: "btn--danger",
+      });
+      if (confirmed) {
+        if (lastSavedLiveRecord && String(lastSavedLiveRecord.id) === String(rec.id)) {
+          lastSavedLiveRecord = null;
+        }
+        E.deleteRecord(rec.id);
+      }
+      return;
+    }
+
+    const editBtn = e.target.closest('[data-sleep-action="edit"]');
+    if (editBtn) {
+      const id = editBtn.getAttribute("data-sleep-id");
+      if (id) openEditDialog(id);
+    }
+  });
+
+  // Edit Sheet Handlers
+  document.getElementById("btnSleepEditClose")?.addEventListener("click", () => {
+    document.getElementById("sleepEditDialog")?.close();
+  });
+  document.getElementById("btnSleepEditCancel")?.addEventListener("click", () => {
+    document.getElementById("sleepEditDialog")?.close();
+  });
+  document.getElementById("sleepEditForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const idVal = document.getElementById("sleepEditRecordId")?.value;
+    const dateVal = document.getElementById("sleepEditDate")?.value;
+    const bedVal = document.getElementById("sleepEditBedtime")?.value;
+    const wakeVal = document.getElementById("sleepEditWakeTime")?.value;
+
+    const target = E.getRecordById(idVal);
+    if (!target) return;
+
+    const timing = E.computeSleepTiming(bedVal, wakeVal, dateVal || target.wakeDate);
+    if (!timing) return;
+
+    const editDialog = document.getElementById("sleepEditDialog");
+    let confirmedUnusual = false;
+
+    if (E.isUnusualDuration(timing.duration)) {
+      editDialog?.close();
+      const saveAnyway = await openSleepConfirmDialog({
+        title: "Unusual Sleep Duration",
+        message: `This looks unusual (${E.formatDurationHM(timing.duration)}). Save anyway?`,
+        confirmLabel: "Save anyway",
+        confirmClass: "btn--primary",
+      });
+      if (!saveAnyway) {
+        openEditDialog(target.id);
+        return;
+      }
+      confirmedUnusual = true;
+    } else {
+      editDialog?.close();
+    }
+
+    E.updateRecord(target.id, timing, { confirmedUnusual });
+  });
+
+  // Stats: Period Toggle (Day | Week | Month)
+  document.getElementById("sleepPeriodToggle")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".sleep-segmented__btn");
+    if (!btn) return;
+    const period = btn.getAttribute("data-sleep-period");
+    if (period && period !== statsPeriod) {
+      statsPeriod = period;
+      statsAnchorKey = E.getLocalDateKey(new Date());
+      renderStats(E.getRecords());
+    }
+  });
+
+  // Stats: Period Prev / Next Navigation
+  document.getElementById("btnSleepPeriodPrev")?.addEventListener("click", () => {
+    if (statsPeriod === "day") {
+      statsAnchorKey = E.shiftDateKey(statsAnchorKey, -1);
+    } else if (statsPeriod === "week") {
+      statsAnchorKey = E.shiftDateKey(statsAnchorKey, -7);
+    } else {
+      const dt = E.parseDateKey(statsAnchorKey) || new Date();
+      statsAnchorKey = E.getLocalDateKey(new Date(dt.getFullYear(), dt.getMonth() - 1, 15));
+    }
+    renderStats(E.getRecords());
+  });
+
+  document.getElementById("btnSleepPeriodNext")?.addEventListener("click", () => {
+    const todayKey = E.getLocalDateKey(new Date());
+    if (statsPeriod === "day") {
+      const next = E.shiftDateKey(statsAnchorKey, 1);
+      statsAnchorKey = next > todayKey ? todayKey : next;
+    } else if (statsPeriod === "week") {
+      const next = E.shiftDateKey(statsAnchorKey, 7);
+      statsAnchorKey = next > todayKey ? todayKey : next;
+    } else {
+      const dt = E.parseDateKey(statsAnchorKey) || new Date();
+      const nextDt = new Date(dt.getFullYear(), dt.getMonth() + 1, 15);
+      const todayDt = E.parseDateKey(todayKey);
+      if (
+        nextDt.getFullYear() > todayDt.getFullYear() ||
+        (nextDt.getFullYear() === todayDt.getFullYear() && nextDt.getMonth() > todayDt.getMonth())
+      ) {
+        statsAnchorKey = todayKey;
+      } else {
+        statsAnchorKey = E.getLocalDateKey(nextDt);
+      }
+    }
+    renderStats(E.getRecords());
+  });
+
+  // Stats: Chart Metric Sub-Toggle (Score | Duration)
+  document.getElementById("sleepChartMetricToggle")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".sleep-sub-toggle__btn");
+    if (!btn) return;
+    const metric = btn.getAttribute("data-sleep-metric");
+    if (metric && metric !== statsMetric) {
+      statsMetric = metric;
+      renderStats(E.getRecords());
+    }
+  });
+
+  // Stats: Calendar Prev / Next Month
+  document.getElementById("btnSleepCalPrev")?.addEventListener("click", () => {
+    calMonth -= 1;
+    if (calMonth < 0) {
+      calMonth = 11;
+      calYear -= 1;
+    }
+    selectedCalDateKey = null;
+    renderHeatmap(E.getRecords());
+  });
+
+  document.getElementById("btnSleepCalNext")?.addEventListener("click", () => {
+    calMonth += 1;
+    if (calMonth > 11) {
+      calMonth = 0;
+      calYear += 1;
+    }
+    selectedCalDateKey = null;
+    renderHeatmap(E.getRecords());
+  });
+
+  // Stats: Calendar Day Tap
+  document.getElementById("sleepHeatmapGrid")?.addEventListener("click", (e) => {
+    const cell = e.target.closest("[data-cal-date]");
+    if (!cell) return;
+    const dateKey = cell.getAttribute("data-cal-date");
+    if (!dateKey) return;
+    selectedCalDateKey = selectedCalDateKey === dateKey ? null : dateKey;
+    renderHeatmap(E.getRecords());
+  });
+
+  // Stats: Calendar Detail Edit Tap
+  document.getElementById("sleepCalDayDetail")?.addEventListener("click", (e) => {
+    const editBtn = e.target.closest("[data-cal-edit]");
+    if (!editBtn) return;
+    const id = editBtn.getAttribute("data-cal-edit");
+    if (id) openEditDialog(id);
+  });
+
+  // Stats: Danger Zone Reset (clears ONLY sleep keys)
+  document.getElementById("btnResetSleepData")?.addEventListener("click", async () => {
+    const confirmed = await openSleepConfirmDialog({
+      title: "Reset all sleep data?",
+      message: "This will permanently delete all saved sleep records and any active sleep session. Other trackers will not be affected.",
+      confirmLabel: "Reset Sleep Data",
+      confirmClass: "btn--danger",
+    });
+    if (confirmed) {
+      lastSavedLiveRecord = null;
+      selectedCalDateKey = null;
+      stopLiveTimer();
+      E.resetAllSleepData();
+    }
+  });
+
+  // Observe view/module/visibility changes to cleanly pause/resume live timer
+  const dashSection = document.getElementById("view-sleep-dashboard");
+  if (dashSection && typeof MutationObserver !== "undefined") {
+    const viewObserver = new MutationObserver(() => {
+      syncLiveTimer();
+    });
+    viewObserver.observe(dashSection, {
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
   }
-};
 
-audioBtns["btnSoundRain"]?.addEventListener("click", () =>
-  playSleepSound(
-    "https://actions.google.com/sounds/v1/weather/rain_heavy_loud.ogg",
-    "btnSoundRain",
-  ),
-);
-audioBtns["btnSoundDeep"]?.addEventListener("click", () =>
-  playSleepSound(
-    "https://upload.wikimedia.org/wikipedia/commons/7/77/Binaural_Beats_-_Delta_Sleep_Waves_%281_to_4_Hz%29.ogg",
-    "btnSoundDeep",
-  ),
-);
-audioBtns["btnSoundTheta"]?.addEventListener("click", () =>
-  playSleepSound(
-    "https://upload.wikimedia.org/wikipedia/commons/8/87/Binaural_Beats_-_Theta_Waves_%284_to_8_Hz%29.ogg",
-    "btnSoundTheta",
-  ),
-);
-audioBtns["btnSoundZen"]?.addEventListener("click", () =>
-  playSleepSound(
-    "https://upload.wikimedia.org/wikipedia/commons/2/23/Wind_chimes.ogg",
-    "btnSoundZen",
-  ),
-);
-audioBtns["btnSoundBinaural"]?.addEventListener("click", () =>
-  playSleepSound(
-    "https://upload.wikimedia.org/wikipedia/commons/4/4e/Binaural_Beats_-_Alpha_Waves_%288_to_14_Hz%29.ogg",
-    "btnSoundBinaural",
-  ),
-);
-audioBtns["btnSoundAstral"]?.addEventListener("click", () =>
-  playSleepSound(
-    "https://upload.wikimedia.org/wikipedia/commons/b/b3/Space_ambient.ogg",
-    "btnSoundAstral",
-  ),
-);
+  if (document.body && typeof MutationObserver !== "undefined") {
+    const moduleObserver = new MutationObserver(() => {
+      syncLiveTimer();
+    });
+    moduleObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["data-active-module"],
+    });
+  }
+
+  document.addEventListener("visibilitychange", syncLiveTimer);
+  window.addEventListener("pagehide", stopLiveTimer);
+
+  return renderAll;
+})();
 
 // --- WATER TRACKER ---
 let waterData = JSON.parse(localStorage.getItem("lifeflow_premium_water")) || {
