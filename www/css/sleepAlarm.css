@@ -1,0 +1,809 @@
+/* ==========================================================================
+   MeShine Sleep Tracker — Alarm & Bedtime Reminder Scoped Styles (sleepAlarm.css)
+   Strictly scoped to .sa-* components inside #view-sleep-dashboard and
+   dialog.sa-dialog. Zero modifications to global styles or other trackers.
+   ========================================================================== */
+
+#view-sleep-dashboard .sa-card,
+dialog.sa-dialog {
+  --sa-crimson: #e11d48;
+  --sa-crimson-hi: #f43f5e;
+  --sa-crimson-soft: rgba(225, 29, 72, 0.14);
+  --sa-crimson-border: rgba(244, 63, 94, 0.34);
+  --sa-surface: var(--bg-card, #131a2a);
+  --sa-surface-alt: var(--bg-elevated, #1a2338);
+  --sa-border: var(--border, #1e293b);
+  --sa-text: var(--text, #f8fafc);
+  --sa-muted: var(--text-secondary, #94a3b8);
+  --sa-green: var(--success, #10b981);
+  --sa-green-soft: rgba(16, 185, 129, 0.16);
+  --sa-amber: var(--warning, #f59e0b);
+  --sa-amber-soft: rgba(245, 158, 11, 0.16);
+}
+
+/* --- Cards --- */
+.sa-card {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sa-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sa-card__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sa-card__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--sa-crimson-soft);
+  color: var(--sa-crimson-hi);
+  border: 1px solid var(--sa-crimson-border);
+}
+
+.sa-card__icon--moon {
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+  border-color: rgba(129, 140, 248, 0.3);
+}
+
+.sa-card__icon--setup {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.sa-card__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--sa-text);
+  line-height: 1.25;
+}
+
+.sa-card__count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--sa-muted);
+  margin-left: 4px;
+}
+
+/* --- Crimson Primary Button (44px tap target) --- */
+.sa-btn-crimson {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--sa-crimson-border);
+  background: var(--sa-crimson);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.sa-btn-crimson:hover {
+  background: var(--sa-crimson-hi);
+}
+
+.sa-btn-crimson:active {
+  transform: scale(0.98);
+}
+
+.sa-btn-crimson:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sa-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--sa-border);
+  background: var(--sa-surface-alt);
+  color: var(--sa-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sa-btn-ghost:hover {
+  border-color: var(--sa-crimson-border);
+}
+
+.sa-btn-ghost--full {
+  width: 100%;
+}
+
+/* --- Next Alarm Summary Banner --- */
+.sa-next-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--sa-surface-alt);
+  border: 1px solid var(--sa-border);
+}
+
+.sa-next-box--active {
+  border-color: var(--sa-crimson-border);
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.12) 0%, var(--sa-surface-alt) 100%);
+}
+
+.sa-next-box__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.sa-next-box__main {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--sa-text);
+  line-height: 1.35;
+}
+
+.sa-next-box__sub {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  color: var(--sa-muted);
+  line-height: 1.35;
+}
+
+/* --- Empty State --- */
+.sa-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 16px 12px;
+  border-radius: 14px;
+  background: var(--sa-surface-alt);
+  border: 1px dashed var(--sa-border);
+}
+
+.sa-empty__text {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--sa-muted);
+}
+
+/* --- Inline Permission / Status Notice --- */
+.sa-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--sa-amber-soft);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--sa-text);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.sa-notice--success {
+  background: var(--sa-green-soft);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.sa-notice--error {
+  background: var(--sa-crimson-soft);
+  border-color: var(--sa-crimson-border);
+}
+
+.sa-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* --- Accessible Toggle Switch (44px tap area) --- */
+.sa-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sa-switch__track {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  background: #2a364f;
+  border: 1px solid var(--sa-border);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.sa-switch__thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.sa-switch[aria-checked="true"] .sa-switch__track {
+  background: var(--sa-crimson);
+  border-color: var(--sa-crimson-hi);
+}
+
+.sa-switch[aria-checked="true"] .sa-switch__thumb {
+  transform: translateX(20px);
+  background: #ffffff;
+}
+
+/* --- Alarm List --- */
+.sa-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sa-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 14px;
+  background: var(--sa-surface-alt);
+  border: 1px solid var(--sa-border);
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.sa-row--off {
+  opacity: 0.65;
+}
+
+.sa-row__body {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.sa-row__top {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sa-row__time {
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--sa-text);
+  line-height: 1.1;
+}
+
+.sa-row__label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--sa-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.sa-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--sa-muted);
+}
+
+.sa-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--sa-muted);
+}
+
+.sa-tag--early {
+  background: var(--sa-crimson-soft);
+  color: #fda4af;
+}
+
+.sa-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sa-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sa-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sa-icon-btn:hover {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--sa-crimson-hi);
+}
+
+/* --- Honest Note --- */
+.sa-honest-note {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--sa-muted);
+  line-height: 1.4;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sa-honest-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  opacity: 0.85;
+}
+
+/* --- Bedtime Reminder Card --- */
+.sa-bedtime-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.sa-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sa-field__label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--sa-muted);
+}
+
+.sa-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  border-radius: 12px;
+  background: var(--sa-surface-alt);
+  border: 1px solid var(--sa-border);
+  overflow: hidden;
+}
+
+.sa-stepper__btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--sa-text);
+  font-size: 1.15rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sa-stepper__btn:hover {
+  background: var(--sa-crimson-soft);
+  color: var(--sa-crimson-hi);
+}
+
+.sa-stepper__val {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--sa-text);
+}
+
+.sa-time-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--sa-border);
+  background: var(--sa-surface-alt);
+  color: var(--sa-text);
+  font-size: 0.96rem;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+
+.sa-bedtime-summary {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--sa-surface-alt);
+  border: 1px solid var(--sa-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sa-bedtime-summary__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.sa-bedtime-summary__label {
+  color: var(--sa-muted);
+}
+
+.sa-bedtime-summary__val {
+  font-weight: 800;
+  color: var(--sa-text);
+}
+
+.sa-bedtime-summary__val--accent {
+  color: #fda4af;
+}
+
+.sa-bedtime-summary__hint {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: var(--sa-muted);
+  line-height: 1.35;
+}
+
+/* --- Day Chips & Presets --- */
+.sa-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sa-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--sa-border);
+  background: var(--sa-surface-alt);
+  color: var(--sa-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.sa-chip[aria-pressed="true"],
+.sa-chip.active {
+  background: var(--sa-crimson-soft);
+  border-color: var(--sa-crimson-border);
+  color: #fda4af;
+}
+
+.sa-days-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sa-day-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--sa-border);
+  background: var(--sa-surface-alt);
+  color: var(--sa-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.sa-day-chip[aria-pressed="true"] {
+  background: var(--sa-crimson);
+  border-color: var(--sa-crimson-hi);
+  color: #ffffff;
+}
+
+.sa-seg-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* --- Alarm Setup Card --- */
+.sa-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--sa-amber-soft);
+  color: #fbbf24;
+}
+
+.sa-status-pill--ok {
+  background: var(--sa-green-soft);
+  color: #34d399;
+}
+
+.sa-status-pill--web {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--sa-muted);
+}
+
+.sa-setup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sa-setup-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--sa-surface-alt);
+  border: 1px solid var(--sa-border);
+}
+
+.sa-setup-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sa-setup-item__title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--sa-text);
+}
+
+.sa-setup-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--sa-muted);
+  white-space: nowrap;
+}
+
+.sa-setup-badge--ok {
+  background: var(--sa-green-soft);
+  color: #34d399;
+}
+
+.sa-setup-badge--warn {
+  background: var(--sa-amber-soft);
+  color: #fbbf24;
+}
+
+.sa-setup-item__desc {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--sa-muted);
+  line-height: 1.4;
+}
+
+.sa-oem-warn {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sa-crimson-soft);
+  border: 1px solid var(--sa-crimson-border);
+  font-size: 0.78rem;
+  color: var(--sa-text);
+  line-height: 1.45;
+}
+
+.sa-test-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* --- Alarm Editor Bottom Sheet Dialog --- */
+dialog.sa-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.sa-dialog::backdrop {
+  background: rgba(11, 15, 25, 0.72);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.sa-dialog[open] {
+  max-height: 88dvh;
+}
+
+.sa-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sa-time-hero {
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--sa-crimson-border);
+  background: var(--sa-surface-alt);
+  color: var(--sa-text);
+  font-size: 1.75rem;
+  font-weight: 800;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.sa-text-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--sa-border);
+  background: var(--sa-surface-alt);
+  color: var(--sa-text);
+  font-size: 0.9rem;
+  box-sizing: border-box;
+}
+
+.sa-helper {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: var(--sa-muted);
+  min-height: 1.2em;
+}
+
+.sa-ringtone-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 12px;
+  background: var(--sa-surface-alt);
+  border: 1px solid var(--sa-border);
+}
+
+.sa-ringtone-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--sa-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.sa-ringtone-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sa-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--sa-surface-alt);
+  border: 1px solid var(--sa-border);
+  min-height: 52px;
+}
+
+.sa-toggle-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sa-toggle-row__title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--sa-text);
+}
+
+.sa-toggle-row__sub {
+  font-size: 0.74rem;
+  color: var(--sa-muted);
+}
+
+.sa-dialog-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.sa-dialog-actions > button {
+  flex: 1;
+  min-height: 46px;
+}
+
+@media (max-width: 380px) {
+  .sa-bedtime-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sa-btn-crimson,
+  .sa-btn-ghost,
+  .sa-switch__track,
+  .sa-switch__thumb,
+  .sa-chip,
+  .sa-day-chip {
+    transition: none;
+  }
+}

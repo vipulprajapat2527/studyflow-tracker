@@ -15,6 +15,8 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="css/stepTracker.css" />
+    <link rel="stylesheet" href="css/sleepAlarm.css" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <style>
       .nav-item svg,
@@ -234,6 +236,12 @@
           </div>
         </div>
       </aside>
+      <div
+        id="appScrim"
+        class="app-scrim"
+        data-drawer-backdrop="true"
+        aria-hidden="true"
+      ></div>
 
       <!-- Main Content -->
       <div class="main-wrapper">
@@ -4098,6 +4106,217 @@
                 <span class="sleep-mini-card__sub" id="sleepMiniConsistencySub">7 days</span>
               </div>
             </div>
+
+            <!-- Alarm Card (below Score & Summary area) -->
+            <div class="card sa-card" id="sleepAlarmCard">
+              <div class="sa-card__head">
+                <div class="sa-card__title-wrap">
+                  <span class="sa-card__icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="13" r="8"></circle>
+                      <path d="M12 9v4l2 2"></path>
+                      <path d="M5 3 2 6"></path>
+                      <path d="m22 6-3-3"></path>
+                      <path d="M6.38 18.7 4 21"></path>
+                      <path d="M17.64 18.67 20 21"></path>
+                    </svg>
+                  </span>
+                  <h3 class="sa-card__title">
+                    Alarm <span id="saAlarmCount" class="sa-card__count"></span>
+                  </h3>
+                </div>
+                <button type="button" class="sa-btn-crimson" id="btnSaAddAlarm">
+                  + Set alarm
+                </button>
+              </div>
+
+              <!-- Permission / Status Notice -->
+              <div id="sleepAlarmNotice" class="sa-notice" hidden role="status" aria-live="polite"></div>
+
+              <!-- Next Alarm Banner -->
+              <div id="saNextAlarmBox" class="sa-next-box" hidden></div>
+
+              <!-- Empty State -->
+              <div id="saEmptyState" class="sa-empty">
+                <p class="sa-empty__text">No alarm set</p>
+                <button type="button" class="sa-btn-crimson" id="btnSaEmptyAdd">
+                  + Set alarm
+                </button>
+              </div>
+
+              <!-- Multiple Alarms List (max 10) -->
+              <div id="saAlarmList" class="sa-list"></div>
+
+              <!-- Honest Platform Note -->
+              <p class="sa-honest-note">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="16" x2="12" y2="12"></line>
+                  <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                </svg>
+                <span id="saHonestNoteText">Alarms ring even when the app is closed on the Android app.</span>
+              </p>
+            </div>
+
+            <!-- Bedtime Reminder Card -->
+            <div class="card sa-card" id="sleepBedtimeCard">
+              <div class="sa-card__head">
+                <div class="sa-card__title-wrap">
+                  <span class="sa-card__icon sa-card__icon--moon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                  </span>
+                  <h3 class="sa-card__title">Bedtime Reminder</h3>
+                </div>
+                <button
+                  type="button"
+                  id="btnSaBedtimeToggle"
+                  class="sa-switch"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label="Toggle bedtime reminder"
+                >
+                  <span class="sa-switch__track"><span class="sa-switch__thumb"></span></span>
+                </button>
+              </div>
+
+              <div class="sa-bedtime-grid">
+                <div class="sa-field">
+                  <span class="sa-field__label">Target sleep</span>
+                  <div class="sa-stepper">
+                    <button
+                      type="button"
+                      class="sa-stepper__btn"
+                      id="btnSaBedHoursMinus"
+                      aria-label="Decrease target sleep hours"
+                    >
+                      −
+                    </button>
+                    <span class="sa-stepper__val" id="saBedtimeHoursVal">8h</span>
+                    <button
+                      type="button"
+                      class="sa-stepper__btn"
+                      id="btnSaBedHoursPlus"
+                      aria-label="Increase target sleep hours"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <div class="sa-field">
+                  <label class="sa-field__label" for="saBedtimeWakeInput">Wake time</label>
+                  <input type="time" id="saBedtimeWakeInput" class="sa-time-input" value="06:30" />
+                </div>
+              </div>
+
+              <div class="sa-field">
+                <span class="sa-field__label">Reminder days</span>
+                <div class="sa-days-row" id="saBedtimeDays" role="group" aria-label="Bedtime reminder days">
+                  <button type="button" class="sa-day-chip" data-bed-day="1" aria-pressed="true">M</button>
+                  <button type="button" class="sa-day-chip" data-bed-day="2" aria-pressed="true">T</button>
+                  <button type="button" class="sa-day-chip" data-bed-day="3" aria-pressed="true">W</button>
+                  <button type="button" class="sa-day-chip" data-bed-day="4" aria-pressed="true">T</button>
+                  <button type="button" class="sa-day-chip" data-bed-day="5" aria-pressed="true">F</button>
+                  <button type="button" class="sa-day-chip" data-bed-day="6" aria-pressed="true">S</button>
+                  <button type="button" class="sa-day-chip" data-bed-day="7" aria-pressed="true">S</button>
+                </div>
+              </div>
+
+              <div class="sa-bedtime-summary">
+                <div class="sa-bedtime-summary__row">
+                  <span class="sa-bedtime-summary__label">Suggested bedtime (−15m wind-down)</span>
+                  <strong class="sa-bedtime-summary__val" id="saBedtimeSuggested">22:15</strong>
+                </div>
+                <div class="sa-bedtime-summary__row">
+                  <span class="sa-bedtime-summary__label">Notification (−30m before bed)</span>
+                  <strong class="sa-bedtime-summary__val sa-bedtime-summary__val--accent" id="saBedtimeReminderTime">21:45</strong>
+                </div>
+                <p class="sa-bedtime-summary__hint" id="saBedtimeHint">
+                  Turn on to receive "Wind down, bedtime in 30 minutes".
+                </p>
+              </div>
+            </div>
+
+            <!-- Alarm Setup & Reliability Card -->
+            <div class="card sa-card" id="sleepAlarmSetupCard">
+              <div class="sa-card__head">
+                <div class="sa-card__title-wrap">
+                  <span class="sa-card__icon sa-card__icon--setup" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                      <path d="m9 12 2 2 4-4"></path>
+                    </svg>
+                  </span>
+                  <h3 class="sa-card__title">Alarm Setup</h3>
+                </div>
+                <span id="saSetupStatusPill" class="sa-status-pill">Check setup</span>
+              </div>
+
+              <div class="sa-test-row">
+                <button type="button" class="sa-btn-crimson" id="btnSaTestAlarm">
+                  Test alarm (rings in 1 min)
+                </button>
+              </div>
+
+              <div class="sa-setup-list">
+                <div class="sa-setup-item">
+                  <div class="sa-setup-item__head">
+                    <span class="sa-setup-item__title">1. Allow "Alarms &amp; reminders"</span>
+                    <span id="saBadgeExact" class="sa-setup-badge">Check</span>
+                  </div>
+                  <p class="sa-setup-item__desc">
+                    Required on Android 12+ so exact alarms fire on time through Doze mode.
+                  </p>
+                  <button type="button" class="sa-btn-ghost sa-btn-ghost--full" id="btnSaOpenExact">
+                    Open Alarms &amp; reminders
+                  </button>
+                </div>
+
+                <div class="sa-setup-item">
+                  <div class="sa-setup-item__head">
+                    <span class="sa-setup-item__title">2. Set Battery to Unrestricted</span>
+                    <span id="saBadgeBattery" class="sa-setup-badge">Check</span>
+                  </div>
+                  <p class="sa-setup-item__desc">
+                    Find MeShine in Battery settings and choose Unrestricted so Android does not delay alarms.
+                  </p>
+                  <button type="button" class="sa-btn-ghost sa-btn-ghost--full" id="btnSaOpenBattery">
+                    Open Battery settings
+                  </button>
+                </div>
+
+                <div class="sa-setup-item">
+                  <div class="sa-setup-item__head">
+                    <span class="sa-setup-item__title">3. Allow Full-screen &amp; Notifications</span>
+                    <span id="saBadgeFullScreen" class="sa-setup-badge">Check</span>
+                  </div>
+                  <p class="sa-setup-item__desc">
+                    Allows the full-screen alarm screen over your lock screen on Android 14+ and shows Dismiss/Snooze controls.
+                  </p>
+                  <button type="button" class="sa-btn-ghost sa-btn-ghost--full" id="btnSaOpenFullScreen">
+                    Open Notification settings
+                  </button>
+                </div>
+
+                <div class="sa-setup-item">
+                  <div class="sa-setup-item__head">
+                    <span class="sa-setup-item__title">4. Enable Auto-start</span>
+                    <span class="sa-setup-badge">Phone setting</span>
+                  </div>
+                  <p class="sa-setup-item__desc">
+                    Turn on Auto-start in App Info so alarms survive reboots and screen-off overnight.
+                  </p>
+                  <button type="button" class="sa-btn-ghost sa-btn-ghost--full" id="btnSaOpenAppSettings">
+                    Open App settings
+                  </button>
+                </div>
+              </div>
+
+              <div class="sa-oem-warn">
+                <strong>Important for Oppo, Realme, Vivo &amp; Xiaomi phones:</strong> These phones aggressively kill background apps and may silence or block alarms unless Battery is set to <strong>Unrestricted</strong> and <strong>Auto-start</strong> is enabled for MeShine.
+              </div>
+            </div>
           </section>
 
           <section id="view-sleep-log" class="view" data-module="sleep">
@@ -4612,293 +4831,510 @@
             </form>
           </dialog>
 
+          <!-- Sleep Alarm Editor Bottom Sheet -->
+          <dialog
+            id="sleepAlarmEditorDialog"
+            class="sleep-dialog sleep-sheet-dialog sa-dialog"
+            closedby="any"
+            aria-labelledby="sleepAlarmEditorTitle"
+            data-module="sleep"
+          >
+            <div class="sleep-sheet__handle" aria-hidden="true"></div>
+            <div class="sleep-dialog__header">
+              <h1 id="sleepAlarmEditorTitle" class="sleep-dialog__title">Set Alarm</h1>
+              <button
+                type="button"
+                id="btnSaEditorClose"
+                class="sleep-dialog__close"
+                aria-label="Close alarm editor"
+              >
+                ✕
+              </button>
+            </div>
+            <form id="sleepAlarmEditorForm" class="sa-editor-form">
+              <div class="sa-field">
+                <label class="sa-field__label" for="saTimeInput">Alarm Time</label>
+                <input type="time" id="saTimeInput" class="sa-time-hero" value="06:30" required />
+              </div>
+
+              <div class="sa-field">
+                <span class="sa-field__label">Repeat</span>
+                <div class="sa-presets" id="saEditorPresets" role="group" aria-label="Repeat presets">
+                  <button type="button" class="sa-chip" data-sa-preset="daily" aria-pressed="false">Daily</button>
+                  <button type="button" class="sa-chip" data-sa-preset="weekdays" aria-pressed="true">Weekdays</button>
+                  <button type="button" class="sa-chip" data-sa-preset="weekends" aria-pressed="false">Weekends</button>
+                  <button type="button" class="sa-chip" data-sa-preset="once" aria-pressed="false">Once</button>
+                </div>
+                <div class="sa-days-row" id="saEditorDays" role="group" aria-label="Repeat days">
+                  <button type="button" class="sa-day-chip" data-sa-day="1" aria-pressed="true">Mon</button>
+                  <button type="button" class="sa-day-chip" data-sa-day="2" aria-pressed="true">Tue</button>
+                  <button type="button" class="sa-day-chip" data-sa-day="3" aria-pressed="true">Wed</button>
+                  <button type="button" class="sa-day-chip" data-sa-day="4" aria-pressed="true">Thu</button>
+                  <button type="button" class="sa-day-chip" data-sa-day="5" aria-pressed="true">Fri</button>
+                  <button type="button" class="sa-day-chip" data-sa-day="6" aria-pressed="false">Sat</button>
+                  <button type="button" class="sa-day-chip" data-sa-day="7" aria-pressed="false">Sun</button>
+                </div>
+              </div>
+
+              <div class="sa-field">
+                <label class="sa-field__label" for="saLabelInput">Label</label>
+                <input
+                  type="text"
+                  id="saLabelInput"
+                  class="sa-text-input"
+                  maxlength="40"
+                  placeholder="e.g. Morning Wake-up"
+                />
+              </div>
+
+              <div class="sa-field">
+                <span class="sa-field__label">Snooze</span>
+                <div class="sa-seg-row" id="saEditorSnooze" role="group" aria-label="Snooze duration">
+                  <button type="button" class="sa-chip" data-sa-snooze="0" aria-pressed="false">Off</button>
+                  <button type="button" class="sa-chip" data-sa-snooze="5" aria-pressed="true">5 min</button>
+                  <button type="button" class="sa-chip" data-sa-snooze="10" aria-pressed="false">10 min</button>
+                  <button type="button" class="sa-chip" data-sa-snooze="15" aria-pressed="false">15 min</button>
+                </div>
+              </div>
+
+              <div class="sa-field">
+                <span class="sa-field__label">Wake window (Ring early by)</span>
+                <div class="sa-seg-row" id="saEditorWakeWindow" role="group" aria-label="Ring early by">
+                  <button type="button" class="sa-chip" data-sa-window="0" aria-pressed="true">Off</button>
+                  <button type="button" class="sa-chip" data-sa-window="10" aria-pressed="false">10 min</button>
+                  <button type="button" class="sa-chip" data-sa-window="20" aria-pressed="false">20 min</button>
+                  <button type="button" class="sa-chip" data-sa-window="30" aria-pressed="false">30 min</button>
+                </div>
+                <p id="saWakeWindowHelper" class="sa-helper">Alarm rings at the exact time chosen above.</p>
+              </div>
+
+              <div class="sa-field">
+                <span class="sa-field__label">Ringtone</span>
+                <div class="sa-ringtone-row">
+                  <span id="saRingtoneName" class="sa-ringtone-name">Default alarm sound</span>
+                  <div class="sa-ringtone-btns">
+                    <button type="button" class="sa-btn-ghost" id="btnSaRingtoneReset" hidden>Default</button>
+                    <button type="button" class="sa-btn-ghost" id="btnSaPickRingtone">Pick sound</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sa-toggle-row">
+                <div class="sa-toggle-row__info">
+                  <span class="sa-toggle-row__title">Vibration</span>
+                  <span class="sa-toggle-row__sub">Vibrate while alarm rings</span>
+                </div>
+                <button
+                  type="button"
+                  id="btnSaVibrateToggle"
+                  class="sa-switch"
+                  role="switch"
+                  aria-checked="true"
+                  aria-label="Toggle alarm vibration"
+                >
+                  <span class="sa-switch__track"><span class="sa-switch__thumb"></span></span>
+                </button>
+              </div>
+
+              <div class="sa-toggle-row">
+                <div class="sa-toggle-row__info">
+                  <span class="sa-toggle-row__title">Gradual volume increase</span>
+                  <span class="sa-toggle-row__sub">Smoothly ramps volume up over 30 sec</span>
+                </div>
+                <button
+                  type="button"
+                  id="btnSaGradualToggle"
+                  class="sa-switch"
+                  role="switch"
+                  aria-checked="true"
+                  aria-label="Toggle gradual volume increase"
+                >
+                  <span class="sa-switch__track"><span class="sa-switch__thumb"></span></span>
+                </button>
+              </div>
+
+              <div class="sa-dialog-actions">
+                <button type="button" id="btnSaEditorCancel" class="btn btn--ghost">Cancel</button>
+                <button type="submit" id="btnSaEditorSave" class="sa-btn-crimson">Save Alarm</button>
+              </div>
+            </form>
+          </dialog>
+
           <!-- ===== WATER TRACKER MODULE VIEWS ===== -->
           <section id="view-water-dashboard" class="view" data-module="water">
-            <div class="analytics-header">
-              <h2 class="section-title">Hydration Dashboard</h2>
-              <p class="section-subtitle">Track your daily water intake</p>
+            <div class="wt-header-row">
+              <div>
+                <h2 class="section-title">Water Today</h2>
+                <p class="section-subtitle">Stay hydrated at your own pace</p>
+              </div>
+              <div class="wt-header-actions">
+                <button
+                  type="button"
+                  id="btnOpenWaterGoal"
+                  class="wt-header-pill"
+                  aria-label="Daily water goal calculator"
+                >
+                  Goal
+                </button>
+                <button
+                  type="button"
+                  id="btnOpenWaterPrefs"
+                  class="wt-icon-btn"
+                  aria-label="Water preferences"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  </svg>
+                </button>
+              </div>
             </div>
 
-            <div class="card" style="text-align: center; margin-bottom: 1.5rem">
-              <div id="waterHeroRing" class="water-ring">
-                <div class="water-ring-inner">
-                  <span
-                    id="waterHeroPercentage"
-                    style="
-                      font-size: 2rem;
-                      font-weight: bold;
-                      color: var(--text);
-                    "
-                    >0%</span
+            <!-- In-App Reminder Due Banner -->
+            <div id="waterReminderBanner" class="card wt-reminder-banner" hidden role="status" aria-live="polite">
+              <div class="wt-reminder-banner__text">
+                <strong>Time to drink water</strong>
+                <span id="waterReminderSub">A quick glass keeps you on track.</span>
+              </div>
+              <div class="wt-reminder-banner__actions">
+                <button type="button" id="btnWaterBannerDrink" class="btn btn--primary wt-banner-btn">
+                  + Drink
+                </button>
+                <button type="button" id="btnWaterBannerSnooze" class="btn btn--ghost wt-banner-btn">
+                  Snooze
+                </button>
+              </div>
+            </div>
+
+            <!-- Goal Reached Celebration Banner -->
+            <div id="waterGoalBanner" class="card wt-goal-banner" hidden role="status" aria-live="polite">
+              <span class="wt-goal-banner__icon" aria-hidden="true">✨</span>
+              <div class="wt-goal-banner__body">
+                <strong>Daily goal reached!</strong>
+                <span>Great hydration today — you can still log more drinks anytime.</span>
+              </div>
+            </div>
+
+            <!-- Hero Animated Water Ring & Liquid Fill Card -->
+            <div class="card wt-hero-card">
+              <div class="wt-ring-wrap">
+                <svg
+                  id="waterHeroSvg"
+                  class="wt-hero-svg"
+                  viewBox="0 0 220 220"
+                  role="img"
+                  aria-label="Today's hydration progress"
+                >
+                  <defs>
+                    <clipPath id="wtInnerClip">
+                      <circle cx="110" cy="110" r="82"></circle>
+                    </clipPath>
+                    <linearGradient id="wtWaterRingGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#2563eb"></stop>
+                      <stop offset="100%" stop-color="#38bdf8"></stop>
+                    </linearGradient>
+                    <linearGradient id="wtWaterFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"></stop>
+                      <stop offset="100%" stop-color="#2563eb" stop-opacity="0.52"></stop>
+                    </linearGradient>
+                  </defs>
+                  <!-- Outer Track -->
+                  <circle
+                    class="wt-ring-track"
+                    cx="110"
+                    cy="110"
+                    r="94"
+                    fill="none"
+                    stroke-width="12"
+                  ></circle>
+                  <!-- Clipped Liquid Fill (blue tint only inside graphic) -->
+                  <g clip-path="url(#wtInnerClip)">
+                    <circle cx="110" cy="110" r="82" class="wt-glass-bg"></circle>
+                    <g id="waterWaveGroup" class="wt-wave-group" transform="translate(0, 192)">
+                      <path
+                        class="wt-wave-path"
+                        d="M -60 8 Q -20 0, 20 8 T 100 8 T 180 8 T 260 8 T 340 8 L 340 200 L -60 200 Z"
+                        fill="url(#wtWaterFillGrad)"
+                      ></path>
+                    </g>
+                  </g>
+                  <!-- Progress Ring -->
+                  <circle
+                    id="waterHeroProgress"
+                    class="wt-ring-progress"
+                    cx="110"
+                    cy="110"
+                    r="94"
+                    fill="none"
+                    stroke="url(#wtWaterRingGrad)"
+                    stroke-width="12"
+                    stroke-linecap="round"
+                    transform="rotate(-90 110 110)"
+                  ></circle>
+                </svg>
+                <div class="wt-ring-center">
+                  <span class="wt-ring-pct" id="waterHeroPercentage">0%</span>
+                  <span class="wt-ring-sub" id="waterHeroText">0 of 2500 ml</span>
+                </div>
+              </div>
+
+              <!-- Primary + Drink CTA + Selected Cup Picker -->
+              <div class="wt-controls-row">
+                <button
+                  type="button"
+                  id="btnWaterQuickDrink"
+                  class="btn btn--primary wt-drink-cta"
+                >
+                  + Drink
+                </button>
+                <button
+                  type="button"
+                  id="btnWaterCupPicker"
+                  class="wt-cup-selector"
+                  aria-label="Change cup and drink type"
+                >
+                  <span class="wt-cup-selector__icon" id="waterSelectedCupIcon" aria-hidden="true">💧</span>
+                  <span class="wt-cup-selector__meta">
+                    <strong id="waterSelectedCupName">Standard Water</strong>
+                    <small id="waterSelectedCupAmt">250 ml</small>
+                  </span>
+                </button>
+              </div>
+
+              <!-- Slide-to-Adjust Toggle & Inline Slider -->
+              <div class="wt-adjust-wrap">
+                <button
+                  type="button"
+                  id="btnWaterAdjustToggle"
+                  class="wt-link-btn"
+                  aria-expanded="false"
+                  aria-controls="waterAdjustPanel"
+                >
+                  Adjust amount (or hold + Drink)
+                </button>
+                <div id="waterAdjustPanel" class="wt-adjust-panel" hidden>
+                  <div class="wt-adjust-head">
+                    <label for="waterAdjustSlider">Custom amount</label>
+                    <strong id="waterAdjustValue">250 ml</strong>
+                  </div>
+                  <input
+                    type="range"
+                    id="waterAdjustSlider"
+                    class="wt-range-slider"
+                    min="50"
+                    max="1000"
+                    step="50"
+                    value="250"
+                  />
+                  <div class="wt-adjust-scale" aria-hidden="true">
+                    <span id="waterAdjustMinLabel">50 ml</span>
+                    <span id="waterAdjustMidLabel">500 ml</span>
+                    <span id="waterAdjustMaxLabel">1000 ml</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="btnWaterAdjustAdd"
+                    class="btn btn--primary wt-full-btn"
                   >
-                  <span
-                    id="waterHeroText"
-                    style="
-                      font-size: 0.85rem;
-                      color: var(--text-secondary);
-                      margin-top: 5px;
-                    "
-                    >0 ml / 2500 ml</span
-                  >
+                    Add 250 ml
+                  </button>
                 </div>
               </div>
             </div>
 
-            <div class="card" style="margin-bottom: 1.5rem; overflow: hidden">
-              <h3 class="card__title" style="margin-bottom: 1rem">
-                Drink Type
-              </h3>
-              <div
-                style="
-                  display: flex;
-                  flex-wrap: wrap;
-                  justify-content: center;
-                  gap: 8px;
-                "
-                id="waterDrinkTypes"
-              >
-                <button
-                  class="habit-tag-btn active"
-                  data-type="Water"
-                  data-multiplier="1.0"
-                  data-icon="💧"
-                >
-                  💧 Water
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Milk"
-                  data-multiplier="1.0"
-                  data-icon="🥛"
-                >
-                  🥛 Milk
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Juice"
-                  data-multiplier="0.9"
-                  data-icon="🧃"
-                >
-                  🧃 Juice
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Tea"
-                  data-multiplier="0.9"
-                  data-icon="🍵"
-                >
-                  🍵 Tea
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Coffee"
-                  data-multiplier="0.8"
-                  data-icon="☕"
-                >
-                  ☕ Coffee
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Soft Drink"
-                  data-multiplier="0.8"
-                  data-icon="🥤"
-                >
-                  🥤 Soft Drink
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Beer"
-                  data-multiplier="0.5"
-                  data-icon="🍺"
-                >
-                  🍺 Beer
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Wine"
-                  data-multiplier="-0.5"
-                  data-icon="🍷"
-                >
-                  🍷 Wine
-                </button>
-                <button
-                  class="habit-tag-btn"
-                  data-type="Hard Alcohol"
-                  data-multiplier="-2.0"
-                  data-icon="🥃"
-                >
-                  🥃 Hard Alcohol
-                </button>
+            <!-- 3 Mini Cards: Streak, Daily Average (7d), Next Reminder -->
+            <div class="wt-mini-grid">
+              <div class="card wt-mini-card">
+                <span class="wt-mini-card__label">Streak</span>
+                <strong class="wt-mini-card__val" id="waterMiniStreak">0 days</strong>
+                <span class="wt-mini-card__sub">Goal reached</span>
+              </div>
+              <div class="card wt-mini-card">
+                <span class="wt-mini-card__label">Daily Avg</span>
+                <strong class="wt-mini-card__val" id="waterMiniAvg">0 ml</strong>
+                <span class="wt-mini-card__sub">7 days</span>
+              </div>
+              <div class="card wt-mini-card">
+                <span class="wt-mini-card__label">Reminder</span>
+                <strong class="wt-mini-card__val" id="waterMiniReminder">Off</strong>
+                <span class="wt-mini-card__sub" id="waterMiniReminderSub">Next alert</span>
               </div>
             </div>
 
-            <div class="card" style="text-align: center">
-              <h3 class="card__title" style="margin-bottom: 1rem">
-                Log Intake
-              </h3>
-
-              <div
-                style="
-                  display: flex;
-                  gap: 10px;
-                  margin-bottom: 1.5rem;
-                  align-items: center;
-                "
-              >
-                <input
-                  type="number"
-                  id="waterCustomInput"
-                  class="input"
-                  placeholder="Enter ml"
-                  style="flex: 1"
-                  min="1"
-                />
-                <button
-                  class="btn btn--primary"
-                  id="waterCustomBtn"
-                  style="white-space: nowrap"
-                >
-                  + Add Custom
-                </button>
+            <!-- Today's Drink Log -->
+            <div class="card wt-section-card">
+              <div class="wt-card-head">
+                <h3 class="card__title">Today's Drinks</h3>
+                <span id="waterTodayCount" class="wt-count-pill">0 drinks</span>
               </div>
+              <div id="waterTodayList" class="wt-log-list">
+                <!-- Populated via JS -->
+              </div>
+            </div>
 
-              <div
-                style="
-                  display: grid;
-                  grid-template-columns: repeat(2, 1fr);
-                  gap: 10px;
-                "
-              >
-                <button
-                  class="btn btn--secondary water-cup-btn"
-                  data-amount="250"
-                  style="padding: 1rem 0"
-                >
-                  <div style="font-size: 1.5rem; margin-bottom: 0.5rem">🥛</div>
-                  <div style="font-size: 0.85rem">250ml Glass</div>
-                </button>
-                <button
-                  class="btn btn--secondary water-cup-btn"
-                  data-amount="500"
-                  style="padding: 1rem 0"
-                >
-                  <div style="font-size: 1.5rem; margin-bottom: 0.5rem">🍼</div>
-                  <div style="font-size: 0.85rem">500ml Bottle</div>
-                </button>
+            <!-- Undo Toast Region -->
+            <div
+              id="waterUndoToast"
+              class="wt-toast"
+              role="region"
+              aria-label="Drink logged notification"
+              aria-live="polite"
+              hidden
+            >
+              <span id="waterUndoText" class="wt-toast__text">Added 250 ml</span>
+              <div class="wt-toast__actions">
+                <button type="button" id="btnWaterUndo" class="wt-toast__undo">Undo</button>
+                <button type="button" id="btnWaterUndoClose" class="wt-toast__close" aria-label="Dismiss notification">✕</button>
               </div>
             </div>
           </section>
 
           <section id="view-water-logs" class="view" data-module="water">
             <div class="analytics-header">
-              <h2 class="section-title">Today's Logs</h2>
-              <p class="section-subtitle">Your hydration timeline</p>
+              <h2 class="section-title">Water History</h2>
+              <p class="section-subtitle">Daily intake trends and monthly log</p>
             </div>
-            <div class="card">
-              <div
-                id="waterLogsList"
-                style="display: flex; flex-direction: column; gap: 12px"
-              >
-                <!-- Dynamically populated via JS -->
+
+            <!-- Period Toggle: Day | Week | Month -->
+            <div
+              class="wt-segmented"
+              id="waterHistoryToggle"
+              role="group"
+              aria-label="Select history period"
+            >
+              <button type="button" class="wt-segmented__btn" data-wt-period="day" aria-pressed="false">Day</button>
+              <button type="button" class="wt-segmented__btn active" data-wt-period="week" aria-pressed="true">Week</button>
+              <button type="button" class="wt-segmented__btn" data-wt-period="month" aria-pressed="false">Month</button>
+            </div>
+
+            <!-- Period Navigation -->
+            <div class="wt-period-nav">
+              <button type="button" id="btnWaterHistPrev" class="wt-icon-btn" aria-label="Previous period">‹</button>
+              <span id="waterHistTitle" class="wt-period-nav__title">--</span>
+              <button type="button" id="btnWaterHistNext" class="wt-icon-btn" aria-label="Next period">›</button>
+            </div>
+
+            <!-- Period Summary Cards -->
+            <div class="wt-mini-grid wt-section-card">
+              <div class="card wt-mini-card">
+                <span class="wt-mini-card__label">Daily Avg</span>
+                <strong class="wt-mini-card__val" id="waterHistAvg">0 ml</strong>
+                <span class="wt-mini-card__sub">Effective</span>
+              </div>
+              <div class="card wt-mini-card">
+                <span class="wt-mini-card__label">Total</span>
+                <strong class="wt-mini-card__val" id="waterHistTotal">0 ml</strong>
+                <span class="wt-mini-card__sub">Period sum</span>
+              </div>
+              <div class="card wt-mini-card">
+                <span class="wt-mini-card__label">Goal Hit</span>
+                <strong class="wt-mini-card__val" id="waterHistGoalDays">0 days</strong>
+                <span class="wt-mini-card__sub" id="waterHistGoalSub">of 7 days</span>
+              </div>
+            </div>
+
+            <!-- History Chart Card -->
+            <div class="card wt-section-card">
+              <div class="wt-card-head">
+                <h3 class="card__title" id="waterHistChartTitle">Weekly Hydration</h3>
+                <span id="waterHistGoalBadge" class="wt-count-pill">Goal: 2500 ml</span>
+              </div>
+              <div id="waterHistoryChart" class="wt-chart-wrap">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+
+            <!-- Monthly Calendar View -->
+            <div class="card wt-section-card">
+              <div class="wt-cal-header">
+                <h3 class="card__title">Monthly Calendar</h3>
+                <div class="wt-cal-nav">
+                  <button type="button" id="btnWaterCalPrev" class="wt-icon-btn" aria-label="Previous month">‹</button>
+                  <span id="waterCalMonthLabel" class="wt-cal-month">--</span>
+                  <button type="button" id="btnWaterCalNext" class="wt-icon-btn" aria-label="Next month">›</button>
+                </div>
+              </div>
+              <div class="wt-cal-weekdays" aria-hidden="true">
+                <span>Mon</span>
+                <span>Tue</span>
+                <span>Wed</span>
+                <span>Thu</span>
+                <span>Fri</span>
+                <span>Sat</span>
+                <span>Sun</span>
+              </div>
+              <div id="waterCalGrid" class="wt-cal-grid">
+                <!-- Populated via JS -->
+              </div>
+              <div class="wt-cal-legend" aria-label="Hydration goal completion legend">
+                <span class="wt-legend-item"><span class="wt-legend-dot wt-cal--zero"></span>0%</span>
+                <span class="wt-legend-item"><span class="wt-legend-dot wt-cal--low"></span>&lt;50%</span>
+                <span class="wt-legend-item"><span class="wt-legend-dot wt-cal--mid"></span>50–99%</span>
+                <span class="wt-legend-item"><span class="wt-legend-dot wt-cal--full"></span>100%+</span>
+              </div>
+              <div id="waterCalDayDetail" class="wt-cal-detail" hidden>
+                <!-- Populated via JS when a day is tapped -->
               </div>
             </div>
           </section>
 
           <section id="view-water-analytics" class="view" data-module="water">
             <div class="analytics-header">
-              <h2 class="section-title">Analytics</h2>
-              <p class="section-subtitle">Smart goals & weekly trends</p>
+              <h2 class="section-title">Water Insights</h2>
+              <p class="section-subtitle">Weekly patterns, tips, and hydration facts</p>
             </div>
 
-            <div class="card" style="margin-bottom: 1.5rem">
-              <h3 class="card__title">Auto-Goal Calculator</h3>
-              <p
-                style="
-                  font-size: 0.85rem;
-                  color: var(--text-secondary);
-                  margin-bottom: 1rem;
-                "
-              >
-                Calculate your optimal daily hydration target.
-              </p>
-              <div style="display: flex; gap: 10px; margin-bottom: 1rem">
-                <div style="flex: 1">
-                  <label
-                    style="font-size: 0.85rem; color: var(--text-secondary)"
-                    >Weight (kg)</label
-                  >
-                  <input
-                    type="number"
-                    id="waterCalcWeight"
-                    class="input"
-                    placeholder="e.g. 70"
-                    style="width: 100%"
-                  />
-                </div>
-                <div style="flex: 1">
-                  <label
-                    style="font-size: 0.85rem; color: var(--text-secondary)"
-                    >Activity Level</label
-                  >
-                  <select
-                    id="waterCalcActivity"
-                    class="input"
-                    style="width: 100%"
-                  >
-                    <option value="low">Low / Sedentary</option>
-                    <option value="high">High / Active</option>
-                  </select>
-                </div>
+            <!-- Weekly Summary 2x2 Grid -->
+            <div class="wt-insights-grid wt-section-card">
+              <div class="card wt-insight-stat">
+                <span class="wt-mini-card__label">Best Day (7d)</span>
+                <strong class="wt-insight-stat__val" id="waterInsBestAmt">--</strong>
+                <span class="wt-mini-card__sub" id="waterInsBestDay">No data yet</span>
               </div>
-              <button
-                class="btn btn--primary"
-                id="btnCalculateWaterGoal"
-                style="width: 100%"
-              >
-                Update Goal
-              </button>
-            </div>
-
-            <div class="card" style="margin-bottom: 1.5rem">
-              <h3 class="card__title">Weekly Hydration Trend</h3>
-              <div
-                id="waterTrendChart"
-                style="
-                  display: flex;
-                  align-items: flex-end;
-                  justify-content: space-around;
-                  height: 180px;
-                  margin-top: 1.5rem;
-                  padding-top: 1rem;
-                  border-bottom: 1px solid var(--border);
-                "
-              >
-                <!-- Bars dynamically populated via JS -->
+              <div class="card wt-insight-stat">
+                <span class="wt-mini-card__label">Avg % of Goal</span>
+                <strong class="wt-insight-stat__val" id="waterInsAvgPct">--</strong>
+                <span class="wt-mini-card__sub">Last 7 days</span>
+              </div>
+              <div class="card wt-insight-stat">
+                <span class="wt-mini-card__label">Most Used Drink</span>
+                <strong class="wt-insight-stat__val" id="waterInsTopDrink">--</strong>
+                <span class="wt-mini-card__sub" id="waterInsTopDrinkSub">Last 7 days</span>
+              </div>
+              <div class="card wt-insight-stat">
+                <span class="wt-mini-card__label">Usual Peak Time</span>
+                <strong class="wt-insight-stat__val" id="waterInsPeakTime">--</strong>
+                <span class="wt-mini-card__sub">Most intake</span>
               </div>
             </div>
 
-            <div
-              class="card"
-              style="
-                border: 1px solid var(--danger);
-                background: var(--danger-light);
-              "
-            >
-              <h3 class="card__title" style="color: var(--danger)">
-                Danger Zone
-              </h3>
-              <p
-                style="
-                  color: var(--text-secondary);
-                  font-size: 0.9rem;
-                  margin: 0.5rem 0 1rem 0;
-                "
-              >
-                This will permanently delete all premium water data.
+            <!-- Rule-Based Hydration Tip Card (shown only when data supports it) -->
+            <div id="waterTipCard" class="card wt-section-card wt-tip-card" hidden>
+              <div class="wt-tip-card__eyebrow">Hydration Tip</div>
+              <h3 id="waterTipTitle" class="wt-tip-card__title"></h3>
+              <p id="waterTipDetail" class="wt-tip-card__detail"></p>
+            </div>
+
+            <!-- Water Facts Section -->
+            <div class="card wt-section-card">
+              <div class="wt-card-head">
+                <h3 class="card__title">Water Facts</h3>
+                <span class="wt-count-pill">Tap to read</span>
+              </div>
+              <div id="waterFactsGrid" class="wt-facts-grid">
+                <!-- Populated via JS from WaterEngine.WATER_FACTS -->
+              </div>
+            </div>
+
+            <!-- Danger Zone -->
+            <div class="card wt-danger-card">
+              <h3 class="card__title wt-danger-card__title">Danger Zone</h3>
+              <p class="wt-danger-card__desc">
+                Permanently delete your saved water tracker entries, custom cups, and water preferences. Other trackers are unaffected.
               </p>
               <button
-                class="btn btn--danger"
-                style="width: 100%"
+                type="button"
+                class="btn btn--danger wt-full-btn"
                 id="btnResetWaterData"
               >
                 Reset Water Data
@@ -4906,383 +5342,1118 @@
             </div>
           </section>
 
-          <!-- ===== STEP TRACKER MODULE VIEWS ===== -->
-          <section id="view-step-dashboard" class="view" data-module="step">
-            <div class="analytics-header">
-              <h2 class="section-title">Step Dashboard</h2>
-              <div
-                style="display: flex; justify-content: center; margin-top: 10px"
+          <!-- Water Tracker Bottom Sheets & Native Modal Dialogs -->
+          <dialog
+            id="waterCupDialog"
+            class="wt-dialog wt-sheet-dialog"
+            closedby="any"
+            aria-labelledby="waterCupDialogTitle"
+            data-module="water"
+          >
+            <div class="wt-sheet__handle" aria-hidden="true"></div>
+            <div class="wt-dialog__header">
+              <h1 id="waterCupDialogTitle" class="wt-dialog__title">Choose Cup &amp; Drink</h1>
+              <button type="button" id="btnWaterCupClose" class="wt-dialog__close" aria-label="Close cup picker">✕</button>
+            </div>
+            <p class="wt-dialog__hint">
+              Goal progress uses hydration factors (Water 100%, Tea/Milk 90%, Juice 85%, Coffee 80%, Cold Drink 70%).
+            </p>
+            <div id="waterCupList" class="wt-cup-list">
+              <!-- Populated via JS -->
+            </div>
+            <div class="wt-custom-cup-box">
+              <button
+                type="button"
+                id="btnToggleCustomCupForm"
+                class="btn btn--ghost wt-full-btn"
+                aria-expanded="false"
+                aria-controls="waterCustomCupForm"
               >
-                <div
-                  id="stepStreakBadge"
-                  style="
-                    background: var(--primary);
-                    color: white;
-                    padding: 5px 12px;
-                    border-radius: 20px;
-                    font-weight: bold;
-                    font-size: 0.9rem;
-                  "
-                >
-                  🔥 0 Days Streak
+                + Add Custom Cup
+              </button>
+              <form id="waterCustomCupForm" class="wt-form" hidden>
+                <div class="wt-field">
+                  <label for="waterCustomCupName">Cup Name</label>
+                  <input type="text" id="waterCustomCupName" class="input" placeholder="e.g. Gym Bottle" maxlength="32" required />
+                </div>
+                <div class="wt-form-row">
+                  <div class="wt-field">
+                    <label for="waterCustomCupType">Drink Type</label>
+                    <select id="waterCustomCupType" class="input">
+                      <option value="Water">Water (100%)</option>
+                      <option value="Tea">Tea (90%)</option>
+                      <option value="Milk">Milk (90%)</option>
+                      <option value="Juice">Juice (85%)</option>
+                      <option value="Coffee">Coffee (80%)</option>
+                      <option value="Cold Drink">Cold Drink (70%)</option>
+                    </select>
+                  </div>
+                  <div class="wt-field">
+                    <label for="waterCustomCupAmt" id="waterCustomCupAmtLabel">Amount (ml)</label>
+                    <input type="number" id="waterCustomCupAmt" class="input" min="10" max="2000" step="any" placeholder="350" required />
+                  </div>
+                </div>
+                <button type="submit" class="btn btn--primary wt-full-btn">Save &amp; Select Cup</button>
+              </form>
+            </div>
+          </dialog>
+
+          <dialog
+            id="waterGoalDialog"
+            class="wt-dialog wt-sheet-dialog"
+            closedby="any"
+            aria-labelledby="waterGoalDialogTitle"
+            data-module="water"
+          >
+            <div class="wt-sheet__handle" aria-hidden="true"></div>
+            <div class="wt-dialog__header">
+              <h1 id="waterGoalDialogTitle" class="wt-dialog__title">Daily Hydration Goal</h1>
+              <button type="button" id="btnWaterGoalClose" class="wt-dialog__close" aria-label="Close goal calculator">✕</button>
+            </div>
+            <form id="waterGoalCalcForm" class="wt-form">
+              <div class="wt-form-row">
+                <div class="wt-field">
+                  <label for="waterGoalGender">Gender</label>
+                  <select id="waterGoalGender" class="input">
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+                <div class="wt-field">
+                  <label for="waterGoalWeight">Weight (kg)</label>
+                  <input type="number" id="waterGoalWeight" class="input" min="20" max="250" step="0.5" placeholder="65" required />
                 </div>
               </div>
-            </div>
-
-            <div class="card" style="text-align: center; margin-bottom: 1.5rem">
-              <button
-                id="btnToggleAutoTrack"
-                class="btn btn--primary"
-                style="
-                  margin-bottom: 1.5rem;
-                  width: 100%;
-                  font-size: 1.1rem;
-                  padding: 0.8rem;
-                "
-              >
-                ▶️ Start Auto-Tracking
+              <div class="wt-form-row">
+                <div class="wt-field">
+                  <label for="waterGoalExercise">Exercise Level</label>
+                  <select id="waterGoalExercise" class="input">
+                    <option value="none">None</option>
+                    <option value="light">Light (+250 ml)</option>
+                    <option value="active">Active (+500 ml)</option>
+                  </select>
+                </div>
+                <div class="wt-field">
+                  <label for="waterGoalClimate">Climate</label>
+                  <select id="waterGoalClimate" class="input">
+                    <option value="normal">Normal</option>
+                    <option value="hot">Hot (+500 ml)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="wt-goal-result-box">
+                <span class="wt-goal-result-box__label">Recommended daily goal</span>
+                <strong id="waterGoalCalcResult" class="wt-goal-result-box__val">2500 ml</strong>
+              </div>
+              <button type="submit" id="btnWaterUseCalcGoal" class="btn btn--primary wt-full-btn">
+                Use this goal
               </button>
-              <div class="water-ring">
-                <div
-                  id="stepHeroRing"
-                  style="
-                    background: conic-gradient(
-                      var(--primary) 0%,
-                      var(--bg-hover) 0%
-                    );
-                    width: 200px;
-                    height: 200px;
-                    border-radius: 50%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    margin: 0 auto;
-                    position: relative;
-                  "
-                >
-                  <div
-                    style="
-                      background: var(--bg-card);
-                      width: 180px;
-                      height: 180px;
-                      border-radius: 50%;
-                      display: flex;
-                      flex-direction: column;
-                      align-items: center;
-                      justify-content: center;
-                      position: absolute;
-                      top: 10px;
-                      left: 10px;
-                    "
-                  >
-                    <span
-                      id="stepHeroPercentage"
-                      style="
-                        font-size: 2rem;
-                        font-weight: bold;
-                        color: var(--text);
-                      "
-                      >0%</span
-                    >
-                    <span
-                      id="stepHeroText"
-                      style="
-                        font-size: 0.85rem;
-                        color: var(--text-secondary);
-                        margin-top: 5px;
-                      "
-                      >0 / 10000 Steps</span
-                    >
+            </form>
+            <div class="wt-manual-goal-divider"><span>or enter manually</span></div>
+            <form id="waterManualGoalForm" class="wt-manual-goal-row">
+              <label for="waterManualGoalInput" class="wt-sr-only">Custom daily goal</label>
+              <input type="number" id="waterManualGoalInput" class="input" step="any" placeholder="Custom goal" required />
+              <button type="submit" id="btnWaterSetManualGoal" class="btn btn--secondary wt-manual-goal-btn">
+                Set Goal
+              </button>
+            </form>
+            <p class="wt-disclaimer">This is a general estimate, not medical advice.</p>
+          </dialog>
+
+          <dialog
+            id="waterEditDialog"
+            class="wt-dialog wt-sheet-dialog"
+            closedby="any"
+            aria-labelledby="waterEditDialogTitle"
+            data-module="water"
+          >
+            <div class="wt-sheet__handle" aria-hidden="true"></div>
+            <div class="wt-dialog__header">
+              <h1 id="waterEditDialogTitle" class="wt-dialog__title">Edit Drink Entry</h1>
+              <button type="button" id="btnWaterEditClose" class="wt-dialog__close" aria-label="Close edit drink dialog">✕</button>
+            </div>
+            <form id="waterEditForm" class="wt-form">
+              <input type="hidden" id="waterEditId" />
+              <input type="hidden" id="waterEditDate" />
+              <div class="wt-form-row">
+                <div class="wt-field">
+                  <label for="waterEditAmount" id="waterEditAmountLabel">Amount (ml)</label>
+                  <input type="number" id="waterEditAmount" class="input" min="1" max="5000" step="any" required />
+                </div>
+                <div class="wt-field">
+                  <label for="waterEditTime">Time</label>
+                  <input type="time" id="waterEditTime" class="input" required />
+                </div>
+              </div>
+              <div class="wt-field">
+                <label for="waterEditDrinkType">Drink Type</label>
+                <select id="waterEditDrinkType" class="input">
+                  <option value="Water">Water (100%)</option>
+                  <option value="Tea">Tea (90%)</option>
+                  <option value="Milk">Milk (90%)</option>
+                  <option value="Juice">Juice (85%)</option>
+                  <option value="Coffee">Coffee (80%)</option>
+                  <option value="Cold Drink">Cold Drink (70%)</option>
+                </select>
+              </div>
+              <div class="wt-dialog__actions">
+                <button type="button" id="btnWaterEditCancel" class="btn btn--ghost wt-action-btn">Cancel</button>
+                <button type="submit" class="btn btn--primary wt-action-btn">Save</button>
+              </div>
+            </form>
+          </dialog>
+
+          <dialog
+            id="waterPrefsDialog"
+            class="wt-dialog wt-sheet-dialog"
+            closedby="any"
+            aria-labelledby="waterPrefsDialogTitle"
+            data-module="water"
+          >
+            <div class="wt-sheet__handle" aria-hidden="true"></div>
+            <div class="wt-dialog__header">
+              <h1 id="waterPrefsDialogTitle" class="wt-dialog__title">Water Preferences</h1>
+              <button type="button" id="btnWaterPrefsClose" class="wt-dialog__close" aria-label="Close water preferences">✕</button>
+            </div>
+            <div class="wt-prefs-body">
+              <!-- Unit Toggle -->
+              <div class="wt-pref-group">
+                <span class="wt-pref-label">Measurement Unit</span>
+                <div class="wt-segmented wt-segmented--two" id="waterUnitToggle" role="group" aria-label="Choose measurement unit">
+                  <button type="button" class="wt-segmented__btn active" data-wt-unit="ml" aria-pressed="true">ml</button>
+                  <button type="button" class="wt-segmented__btn" data-wt-unit="floz" aria-pressed="false">fl oz</button>
+                </div>
+              </div>
+
+              <!-- Daily Goal -->
+              <div class="wt-pref-group">
+                <label for="waterPrefGoalInput" id="waterPrefGoalLabel" class="wt-pref-label">Daily Goal (ml)</label>
+                <div class="wt-pref-goal-row">
+                  <input type="number" id="waterPrefGoalInput" class="input" step="any" />
+                  <button type="button" id="btnWaterPrefSaveGoal" class="btn btn--primary wt-pref-save-btn">Save</button>
+                </div>
+                <button type="button" id="btnWaterPrefRecalc" class="wt-link-btn">
+                  Recalculate goal with calculator
+                </button>
+              </div>
+
+              <!-- Reminders Toggle & Permission -->
+              <div class="wt-pref-group wt-pref-divider">
+                <div class="wt-switch-row">
+                  <div>
+                    <label for="waterPrefReminders" class="wt-pref-label">Hydration Reminders</label>
+                    <small class="wt-pref-sub">Periodic alerts during your waking hours</small>
+                  </div>
+                  <input type="checkbox" id="waterPrefReminders" class="wt-switch-input" switch />
+                </div>
+                <p id="waterPrefPermStatus" class="wt-pref-note"></p>
+                <p class="wt-pref-note">
+                  Reminders work while MeShine is open or installed on your home screen.
+                </p>
+              </div>
+
+              <!-- Reminder Interval & Active Window -->
+              <div class="wt-pref-group">
+                <label for="waterPrefInterval" class="wt-pref-label">Reminder Interval</label>
+                <select id="waterPrefInterval" class="input">
+                  <option value="30">Every 30 minutes</option>
+                  <option value="45">Every 45 minutes</option>
+                  <option value="60">Every 60 minutes</option>
+                  <option value="90">Every 90 minutes</option>
+                  <option value="120">Every 120 minutes</option>
+                </select>
+              </div>
+
+              <div class="wt-form-row">
+                <div class="wt-field">
+                  <label for="waterPrefStartTime">Start Time</label>
+                  <input type="time" id="waterPrefStartTime" class="input" />
+                </div>
+                <div class="wt-field">
+                  <label for="waterPrefEndTime">End Time</label>
+                  <input type="time" id="waterPrefEndTime" class="input" />
+                </div>
+              </div>
+
+              <!-- Mute at Night -->
+              <div class="wt-pref-group wt-pref-divider">
+                <div class="wt-switch-row">
+                  <div>
+                    <label for="waterPrefMuteNight" class="wt-pref-label">Mute at Night</label>
+                    <small class="wt-pref-sub">No reminders during quiet hours</small>
+                  </div>
+                  <input type="checkbox" id="waterPrefMuteNight" class="wt-switch-input" switch />
+                </div>
+                <div class="wt-form-row" id="waterQuietTimesRow">
+                  <div class="wt-field">
+                    <label for="waterPrefQuietStart">Quiet From</label>
+                    <input type="time" id="waterPrefQuietStart" class="input" />
+                  </div>
+                  <div class="wt-field">
+                    <label for="waterPrefQuietEnd">Quiet To</label>
+                    <input type="time" id="waterPrefQuietEnd" class="input" />
                   </div>
                 </div>
               </div>
+
+              <!-- Smart Skip, Sound, Vibration -->
+              <div class="wt-pref-group wt-pref-divider">
+                <div class="wt-switch-row">
+                  <div>
+                    <label for="waterPrefSmartSkip" class="wt-pref-label">Smart Skip</label>
+                    <small class="wt-pref-sub">Push next reminder forward when you drink</small>
+                  </div>
+                  <input type="checkbox" id="waterPrefSmartSkip" class="wt-switch-input" switch />
+                </div>
+                <div class="wt-switch-row">
+                  <div>
+                    <label for="waterPrefSound" class="wt-pref-label">Sound</label>
+                    <small class="wt-pref-sub">Play gentle chime when due</small>
+                  </div>
+                  <input type="checkbox" id="waterPrefSound" class="wt-switch-input" switch />
+                </div>
+                <div class="wt-switch-row">
+                  <div>
+                    <label for="waterPrefVibration" class="wt-pref-label">Vibration</label>
+                    <small class="wt-pref-sub">Vibrate device when supported</small>
+                  </div>
+                  <input type="checkbox" id="waterPrefVibration" class="wt-switch-input" switch />
+                </div>
+              </div>
+            </div>
+            <form method="dialog" class="wt-dialog__footer">
+              <button type="submit" class="btn btn--primary wt-full-btn">Done</button>
+            </form>
+          </dialog>
+
+          <dialog
+            id="waterFactDialog"
+            class="wt-dialog wt-sheet-dialog"
+            closedby="any"
+            aria-labelledby="waterFactDialogTitle"
+            data-module="water"
+          >
+            <div class="wt-sheet__handle" aria-hidden="true"></div>
+            <div class="wt-dialog__header">
+              <div>
+                <span id="waterFactDialogTag" class="wt-fact-tag">Fact</span>
+                <h1 id="waterFactDialogTitle" class="wt-dialog__title">Hydration Fact</h1>
+              </div>
+              <button type="button" id="btnWaterFactClose" class="wt-dialog__close" aria-label="Close fact">✕</button>
+            </div>
+            <p id="waterFactDialogBody" class="wt-fact-body"></p>
+            <form method="dialog" class="wt-dialog__footer">
+              <button type="submit" class="btn btn--primary wt-full-btn" autofocus>Got it</button>
+            </form>
+          </dialog>
+
+          <dialog
+            id="waterConfirmDialog"
+            class="wt-dialog wt-confirm-dialog"
+            closedby="any"
+            aria-labelledby="waterConfirmTitle"
+            data-module="water"
+          >
+            <h1 id="waterConfirmTitle" class="wt-dialog__title">Confirm Action</h1>
+            <p id="waterConfirmMessage" class="wt-confirm-message"></p>
+            <form method="dialog" class="wt-dialog__actions">
+              <button type="submit" value="cancel" id="btnWaterConfirmCancel" class="btn btn--ghost wt-action-btn" autofocus>Cancel</button>
+              <button type="submit" value="confirm" id="btnWaterConfirmOk" class="btn btn--danger wt-action-btn">Confirm</button>
+            </form>
+          </dialog>
+
+          <!-- ===== STEP TRACKER MODULE VIEWS ===== -->
+          <section id="view-step-dashboard" class="view" data-module="step">
+            <!-- 1. Header -->
+            <header class="st-header">
+              <div class="st-header__title-wrap">
+                <h2 class="st-header__title">Step Dashboard</h2>
+                <p class="st-header__subtitle" id="stepTodayDateLabel">Today</p>
+              </div>
+              <div class="st-header__actions">
+                <div class="st-streak-pill" id="stepStreakBadge" aria-label="0 day goal streak">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 2c.7 3.2-1.8 5.2-1.8 7.8 0 1.4.9 2.4 2.1 2.4 1.6 0 2.5-1.5 2.5-3.4 2.4 1.9 3.7 4.7 3.7 7.2A6.5 6.5 0 0 1 12 22.5 6.5 6.5 0 0 1 5.5 16c0-4.3 2.9-8 6.5-14Z"/>
+                  </svg>
+                  <span id="stepStreakText">0d</span>
+                </div>
+                <button
+                  type="button"
+                  class="st-icon-btn st-open-prefs-btn"
+                  id="btnOpenStepPrefs"
+                  aria-label="Step Preferences"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                  </svg>
+                </button>
+              </div>
+            </header>
+
+            <!-- 8. Goal Reached Celebration (shown once per day; counting continues) -->
+            <div class="st-banner st-banner--celebrate" id="stepGoalCelebration" hidden role="status" aria-live="polite">
+              <div class="st-celebrate-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 2l2.4 5.2L20 8l-4 3.9.9 5.6L12 14.8 7.1 17.5 8 11.9 4 8l5.6-.8L12 2z"/>
+                </svg>
+              </div>
+              <div class="st-banner__text">
+                <span class="st-banner__title">Daily Goal Reached!</span>
+                <span id="stepGoalCelebrateMsg">You hit your daily target — counting continues.</span>
+              </div>
+              <button type="button" class="st-banner__dismiss" id="btnDismissGoalCelebration" aria-label="Dismiss goal celebration">✕</button>
+            </div>
+
+            <!-- Almost-Reached Nudge -->
+            <div class="st-banner st-banner--nudge" id="stepAlmostNudge" hidden role="status">
+              <div class="st-banner__text">
+                <span class="st-banner__title">Almost there!</span>
+                <span id="stepAlmostNudgeMsg">Just a few steps left to reach your goal.</span>
+              </div>
+            </div>
+
+            <!-- In-App Daily Reminder -->
+            <div class="st-banner st-banner--reminder" id="stepReminderBanner" hidden role="status">
+              <div class="st-banner__text">
+                <span class="st-banner__title">Daily Walk Reminder</span>
+                <span id="stepReminderMsg">Time for a quick walk to stay on track today.</span>
+              </div>
+              <button type="button" class="st-banner__dismiss" id="btnDismissStepReminder" aria-label="Dismiss reminder">✕</button>
+            </div>
+
+            <!-- 2. Progress Ring + 3. Counter Button -->
+            <div class="st-card st-hero-card">
               <button
-                class="btn btn--ghost btn--sm"
-                id="btnSetStepGoal"
-                style="margin-top: 1rem"
+                type="button"
+                class="st-ring-trigger"
+                id="btnStepRingGoal"
+                aria-label="Edit daily step goal"
               >
-                Set Daily Goal
+                <div class="st-ring-wrap">
+                  <svg class="st-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="stRingGradCrimson" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#e11d48" />
+                        <stop offset="100%" stop-color="#fb7185" />
+                      </linearGradient>
+                      <linearGradient id="stRingGradGreen" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#059669" />
+                        <stop offset="100%" stop-color="#34d399" />
+                      </linearGradient>
+                    </defs>
+                    <circle class="st-ring-track" cx="110" cy="110" r="95" />
+                    <circle
+                      id="stepHeroRingArc"
+                      class="st-ring-progress"
+                      cx="110"
+                      cy="110"
+                      r="95"
+                      stroke-dasharray="596.9"
+                      stroke-dashoffset="596.9"
+                    />
+                  </svg>
+                  <div class="st-ring-center">
+                    <span class="st-ring-count" id="stepHeroCount">0</span>
+                    <span class="st-ring-goal-text" id="stepHeroGoalLabel">of 10,000 steps</span>
+                    <span class="st-ring-pct" id="stepHeroPercentage">0%</span>
+                    <span class="st-manual-pill" id="stepManualBadge" hidden></span>
+                  </div>
+                </div>
               </button>
-            </div>
 
-            <div
-              class="stats-row"
-              style="
-                margin-bottom: 1.5rem;
-                display: grid;
-                grid-template-columns: repeat(2, 1fr);
-                gap: 10px;
-              "
-            >
-              <div class="stat-card stat-card--completed">
-                <div class="stat-card__icon">🔥</div>
-                <div>
-                  <p class="stat-card__label">Calories Burned</p>
-                  <p class="stat-card__value" id="stepCalorieTotal">0 kcal</p>
-                </div>
+              <div class="st-goal-link-row">
+                <button type="button" class="st-goal-link" id="btnSetStepGoal">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/>
+                    <circle cx="12" cy="12" r="4"/>
+                  </svg>
+                  <span>Goal</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                  </svg>
+                </button>
               </div>
-              <div class="stat-card stat-card--streak">
-                <div class="stat-card__icon">📏</div>
-                <div>
-                  <p class="stat-card__label">Distance</p>
-                  <p class="stat-card__value" id="stepDistanceTotal">0.0 km</p>
-                </div>
-              </div>
-              <div class="stat-card stat-card--goal">
-                <div class="stat-card__icon">⏱️</div>
-                <div>
-                  <p class="stat-card__label">Active Time</p>
-                  <p class="stat-card__value" id="stepActiveTimeTotal">
-                    0 mins
-                  </p>
-                </div>
-              </div>
-              <div class="stat-card stat-card--today">
-                <div class="stat-card__icon">🏃‍♂️</div>
-                <div>
-                  <p class="stat-card__label">Speed</p>
-                  <p class="stat-card__value" id="stepSpeedCurrent">0.0 km/h</p>
+
+              <!-- 3. Auto-Tracking Counter Button (LOCKED native handler preserved) -->
+              <div class="st-track-controls">
+                <button type="button" id="btnToggleAutoTrack" class="st-track-btn st-track-btn--start">
+                  Start Auto-Tracking
+                </button>
+                <div class="st-status-line" id="stepNativeStatusLine" role="status">
+                  <span class="st-status-dot" id="stepStatusDot"></span>
+                  <span id="stepStatusText">Paused</span>
                 </div>
               </div>
             </div>
 
-            <div class="card" style="text-align: center">
-              <h3 class="card__title" style="margin-bottom: 1rem">Log Steps</h3>
-
-              <div
-                style="
-                  display: flex;
-                  gap: 10px;
-                  margin-bottom: 1.5rem;
-                  align-items: center;
-                "
-              >
-                <input
-                  type="number"
-                  id="stepCustomInput"
-                  class="input"
-                  placeholder="Enter Steps"
-                  style="flex: 1"
-                  min="1"
-                />
-                <button
-                  class="btn btn--primary"
-                  id="stepCustomBtn"
-                  style="white-space: nowrap"
-                >
-                  + Add
-                </button>
+            <!-- 4. Stat Cards (2x2 grid: Active Time, Calories, Distance, Steps per hour) -->
+            <div class="st-stats-grid">
+              <div class="st-metric-card">
+                <div class="st-metric-card__top">
+                  <span class="st-metric-card__label">Active Time</span>
+                  <span class="st-metric-card__icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+                    </svg>
+                  </span>
+                </div>
+                <span class="st-metric-card__value" id="stepActiveTimeTotal">0 min</span>
+                <span class="st-metric-card__sub" id="stepActiveTimeSub">Approx.</span>
               </div>
 
-              <div
-                style="
-                  display: grid;
-                  grid-template-columns: repeat(3, 1fr);
-                  gap: 10px;
-                "
-              >
-                <button
-                  class="btn btn--secondary step-quick-btn"
-                  data-amount="1000"
-                  style="padding: 0.5rem 0; font-size: 0.9rem"
-                >
-                  + 1,000
-                </button>
-                <button
-                  class="btn btn--secondary step-quick-btn"
-                  data-amount="2500"
-                  style="padding: 0.5rem 0; font-size: 0.9rem"
-                >
-                  + 2,500
-                </button>
-                <button
-                  class="btn btn--secondary step-quick-btn"
-                  data-amount="5000"
-                  style="padding: 0.5rem 0; font-size: 0.9rem"
-                >
-                  + 5,000
-                </button>
+              <div class="st-metric-card">
+                <div class="st-metric-card__top">
+                  <span class="st-metric-card__label">Calories</span>
+                  <span class="st-metric-card__icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M12 2c.7 3.2-1.8 5.2-1.8 7.8 0 1.4.9 2.4 2.1 2.4 1.6 0 2.5-1.5 2.5-3.4 2.4 1.9 3.7 4.7 3.7 7.2A6.5 6.5 0 0 1 12 22.5 6.5 6.5 0 0 1 5.5 16c0-4.3 2.9-8 6.5-14Z"/>
+                    </svg>
+                  </span>
+                </div>
+                <span class="st-metric-card__value" id="stepCalorieTotal">0 kcal</span>
+                <span class="st-metric-card__sub">Est. burn</span>
+              </div>
+
+              <div class="st-metric-card">
+                <div class="st-metric-card__top">
+                  <span class="st-metric-card__label">Distance</span>
+                  <span class="st-metric-card__icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M4 18L20 6M4 18h5M20 6h-5"/>
+                    </svg>
+                  </span>
+                </div>
+                <span class="st-metric-card__value" id="stepDistanceTotal">0.00 km</span>
+                <span class="st-metric-card__sub" id="stepStrideSub">Stride 71 cm</span>
+              </div>
+
+              <div class="st-metric-card">
+                <div class="st-metric-card__top">
+                  <span class="st-metric-card__label">Steps per hour</span>
+                  <span class="st-metric-card__icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/>
+                    </svg>
+                  </span>
+                </div>
+                <span class="st-metric-card__value" id="stepRateTotal">0 /hr</span>
+                <span class="st-metric-card__sub" id="stepRateSub">No steps yet</span>
+              </div>
+            </div>
+
+            <!-- 5. Today's Activity (24-hour bar chart from native hourly buckets) -->
+            <div class="st-card" id="stepTodayActivityCard">
+              <div class="st-card__head">
+                <div>
+                  <h3 class="st-card__title">Today's Activity</h3>
+                  <p class="st-card__sub" id="stepMostActiveHour">Most active hour: —</p>
+                </div>
+                <span class="st-hourly-now-pill" id="stepCurrentHourBadge">Now</span>
+              </div>
+              <div id="stepHourlyEmpty" class="st-hourly-empty">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M4 19h16M7 16v-4M12 16V8M17 16v-6"/>
+                </svg>
+                <span>Turn on the counter or add your steps.</span>
+              </div>
+              <div id="stepHourlyWrap" class="st-hourly-wrap" hidden>
+                <div class="st-hourly-chart" id="stepHourlyChart" role="img" aria-label="24-hour step activity chart">
+                  <!-- Populated by JS -->
+                </div>
+                <div class="st-hourly-axis" aria-hidden="true">
+                  <span>12a</span>
+                  <span>6a</span>
+                  <span>12p</span>
+                  <span>6p</span>
+                  <span>11p</span>
+                </div>
+                <div class="st-hourly-readout" id="stepHourlyReadout">Tap any hour bar to inspect</div>
+              </div>
+            </div>
+
+            <!-- 6. BMI Card -->
+            <div class="st-card" id="stepBmiCard">
+              <div class="st-card__head">
+                <div>
+                  <h3 class="st-card__title">Body Mass Index (BMI)</h3>
+                  <p class="st-card__sub" id="stepBmiMeta">170 cm · 60 kg</p>
+                </div>
+                <button type="button" class="st-btn-ghost" id="btnOpenBmiSheet">Calculate</button>
+              </div>
+              <div class="st-bmi-row">
+                <div class="st-bmi-value-wrap">
+                  <span class="st-bmi-num" id="stepBmiValue">20.8</span>
+                  <span class="st-bmi-badge st-bmi-badge--normal" id="stepBmiCategory">Normal</span>
+                </div>
+              </div>
+              <div class="st-bmi-scale" aria-hidden="true">
+                <span class="st-bmi-seg--under"></span>
+                <span class="st-bmi-seg--normal"></span>
+                <span class="st-bmi-seg--over"></span>
+                <span class="st-bmi-seg--obese"></span>
+                <span class="st-bmi-marker" id="stepBmiMarker" style="left: 30%"></span>
+              </div>
+              <div class="st-bmi-labels" aria-hidden="true">
+                <span>Under</span>
+                <span>Normal</span>
+                <span>Over</span>
+                <span>Obese</span>
+              </div>
+            </div>
+
+            <!-- 7. Add Steps Manually + Today's Manual Entries -->
+            <div class="st-card" id="stepManualCard">
+              <div class="st-card__head">
+                <div>
+                  <h3 class="st-card__title">Manual Steps</h3>
+                  <p class="st-card__sub">Added on top of sensor steps</p>
+                </div>
+                <span class="st-manual-card-total" id="stepManualCardTotal" hidden>+0</span>
+              </div>
+              <button type="button" class="st-add-manual-btn" id="btnOpenManualSheet">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+                <span>+ Add steps manually</span>
+              </button>
+              <div class="st-manual-list" id="stepManualEntriesList">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+
+            <!-- 9. Week Mini-Strip (S M T W T F S) -->
+            <div class="st-card" id="stepWeekStripCard">
+              <div class="st-card__head">
+                <div>
+                  <h3 class="st-card__title">This Week</h3>
+                  <p class="st-card__sub" id="stepWeekStripDetail">Daily goal progress (Sun–Sat)</p>
+                </div>
+                <span class="st-week-goals-pill" id="stepWeekGoalsCount">0 / 7 goals</span>
+              </div>
+              <div class="st-week-strip" id="stepWeekStripGrid" role="list" aria-label="Weekly goal progress">
+                <!-- Populated by JS -->
               </div>
             </div>
           </section>
 
+          <!-- ===== CAL (HISTORY + CALENDAR) ===== -->
           <section id="view-step-calendar" class="view" data-module="step">
-            <div class="analytics-header">
-              <h2 class="section-title">Step Calendar</h2>
-              <p class="section-subtitle">Your historical archive</p>
+            <header class="st-header">
+              <div class="st-header__title-wrap">
+                <h2 class="st-header__title">History</h2>
+                <p class="st-header__subtitle">Charts &amp; daily calendar</p>
+              </div>
+              <div class="st-header__actions">
+                <button
+                  type="button"
+                  class="st-icon-btn st-open-prefs-btn"
+                  aria-label="Step Preferences"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                  </svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="st-card">
+              <!-- Period Toggle: Day | Week | Month | Year -->
+              <div class="st-segmented" id="stepHistPeriodBar" role="group" aria-label="History period">
+                <button type="button" class="st-seg-btn" data-step-period="day" aria-pressed="false">Day</button>
+                <button type="button" class="st-seg-btn is-active" data-step-period="week" aria-pressed="true">Week</button>
+                <button type="button" class="st-seg-btn" data-step-period="month" aria-pressed="false">Month</button>
+                <button type="button" class="st-seg-btn" data-step-period="year" aria-pressed="false">Year</button>
+              </div>
+
+              <div class="st-period-nav">
+                <button type="button" class="st-icon-btn" id="btnStepHistPrev" aria-label="Previous period">&#8592;</button>
+                <span class="st-range-label" id="stepHistDateRange">Last 7 Days</span>
+                <button type="button" class="st-icon-btn" id="btnStepHistNext" aria-label="Next period">&#8594;</button>
+              </div>
+
+              <!-- Summary Strip -->
+              <div class="st-summary-strip">
+                <div class="st-summary-box">
+                  <div class="st-summary-box__label">Average</div>
+                  <div class="st-summary-box__val" id="stepHistAvg">-</div>
+                </div>
+                <div class="st-summary-box">
+                  <div class="st-summary-box__label">Total</div>
+                  <div class="st-summary-box__val" id="stepHistTotal">-</div>
+                </div>
+              </div>
+
+              <!-- Metric Selector: Steps | Calories | Distance -->
+              <div class="st-metric-pills" id="stepHistMetricBar" role="group" aria-label="Chart metric">
+                <button type="button" class="st-metric-pill" data-step-metric="steps" aria-pressed="true">Steps</button>
+                <button type="button" class="st-metric-pill" data-step-metric="calories" aria-pressed="false">Calories</button>
+                <button type="button" class="st-metric-pill" data-step-metric="distance" aria-pressed="false">Distance</button>
+              </div>
+
+              <!-- Bar Chart -->
+              <div class="st-chart-box" id="stepHistChart" aria-label="Step history bar chart">
+                <!-- Populated by JS -->
+              </div>
             </div>
 
-            <div class="card" style="margin-bottom: 1rem">
-              <div
-                style="
-                  display: flex;
-                  justify-content: space-between;
-                  align-items: center;
-                  margin-bottom: 1rem;
-                "
-              >
-                <button class="btn btn--ghost" id="stepCalPrev">&#8592;</button>
-                <h3 class="card__title" id="stepCalMonthYear" style="margin: 0">
-                  Month Year
-                </h3>
-                <button class="btn btn--ghost" id="stepCalNext">&#8594;</button>
+            <!-- Calendar Card -->
+            <div class="st-card" id="stepCalCard">
+              <div class="st-cal-stats">
+                <div class="st-cal-stat">
+                  <span class="st-cal-stat__label">Day streak</span>
+                  <span class="st-cal-stat__val" id="stepCalCurrentStreak">0d</span>
+                </div>
+                <div class="st-cal-stat">
+                  <span class="st-cal-stat__label">Best combo</span>
+                  <span class="st-cal-stat__val" id="stepCalBestCombo">0d</span>
+                </div>
               </div>
 
-              <div
-                style="
-                  display: grid;
-                  grid-template-columns: repeat(7, 1fr);
-                  gap: 4px;
-                  text-align: center;
-                  margin-bottom: 0.5rem;
-                  color: var(--text-secondary);
-                  font-size: 0.8rem;
-                  font-weight: bold;
-                "
-              >
-                <div>Sun</div>
-                <div>Mon</div>
-                <div>Tue</div>
-                <div>Wed</div>
-                <div>Thu</div>
-                <div>Fri</div>
-                <div>Sat</div>
+              <div class="st-period-nav">
+                <button type="button" class="st-icon-btn" id="stepCalPrev" aria-label="Previous month">&#8592;</button>
+                <h3 class="st-card__title" id="stepCalMonthYear">Month Year</h3>
+                <button type="button" class="st-icon-btn" id="stepCalNext" aria-label="Next month">&#8594;</button>
               </div>
-              <div
-                id="stepCalendarGrid"
-                style="
-                  display: grid;
-                  grid-template-columns: repeat(7, 1fr);
-                  gap: 4px;
-                  text-align: center;
-                "
-              >
-                <!-- Calendar days generated by JS -->
+
+              <div class="st-cal-weekdays" aria-hidden="true">
+                <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+              </div>
+              <div class="st-cal-grid" id="stepCalendarGrid">
+                <!-- Populated by JS -->
               </div>
             </div>
           </section>
 
+          <!-- ===== STATS (INSIGHTS, AWARDS, WEIGHT) ===== -->
           <section id="view-step-analytics" class="view" data-module="step">
-            <div class="analytics-header">
-              <h2 class="section-title">Step Analytics</h2>
-              <p class="section-subtitle">Weekly trends</p>
+            <header class="st-header">
+              <div class="st-header__title-wrap">
+                <h2 class="st-header__title">Stats</h2>
+                <p class="st-header__subtitle">Insights, awards &amp; weight</p>
+              </div>
+              <div class="st-header__actions">
+                <button
+                  type="button"
+                  class="st-icon-btn st-open-prefs-btn"
+                  aria-label="Step Preferences"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                  </svg>
+                </button>
+              </div>
+            </header>
+
+            <!-- Top Tabs: Insights | Awards | Weight -->
+            <div class="st-tablist" id="stepStatsTablist" role="tablist" aria-label="Step stats sections">
+              <button type="button" class="st-tab" id="stepTabInsights" role="tab" aria-selected="true" data-step-tab="insights">Insights</button>
+              <button type="button" class="st-tab" id="stepTabAwards" role="tab" aria-selected="false" data-step-tab="awards">Awards</button>
+              <button type="button" class="st-tab" id="stepTabWeight" role="tab" aria-selected="false" data-step-tab="weight">Weight</button>
             </div>
 
-            <div class="card" style="margin-bottom: 1.5rem">
-              <h3 class="card__title">Last 7 Days</h3>
-              <div
-                id="stepTrendChart"
-                style="
-                  display: flex;
-                  align-items: flex-end;
-                  justify-content: space-around;
-                  height: 180px;
-                  margin-top: 1.5rem;
-                  padding-top: 1rem;
-                  border-bottom: 1px solid var(--border);
-                  position: relative;
-                "
-              >
-                <!-- Bars dynamically populated via JS -->
+            <!-- Panel 1: Insights -->
+            <div id="stepPanelInsights" role="tabpanel" aria-labelledby="stepTabInsights">
+              <div class="st-tabpanel-inner">
+                <div class="st-card">
+                  <div class="st-card__head">
+                    <div>
+                      <h3 class="st-card__title">Previous 7 Days</h3>
+                      <p class="st-card__sub">Compared with the 7 days before</p>
+                    </div>
+                    <span class="st-trend-badge st-trend-badge--neutral" id="stepInsightTrendBadge">—</span>
+                  </div>
+                  <div class="st-compare-grid" id="stepInsightCompareGrid">
+                    <!-- Populated by JS -->
+                  </div>
+                </div>
+
+                <div class="st-card">
+                  <div class="st-card__head">
+                    <div>
+                      <h3 class="st-card__title">Most Active Time of Day</h3>
+                      <p class="st-card__sub" id="stepInsightPeakLabel">Based on native hourly buckets</p>
+                    </div>
+                  </div>
+                  <div class="st-tod-list" id="stepInsightTodList">
+                    <!-- Populated by JS -->
+                  </div>
+                </div>
+
+                <div class="st-card">
+                  <h3 class="st-card__title" style="margin-bottom: 8px">Coach Tip</h3>
+                  <div class="st-tip-box" id="stepInsightTip">
+                    Start Auto-Tracking to collect personalized walking insights.
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="card" style="margin-bottom: 1.5rem">
-              <h3 class="card__title">Smart Goal Analyzer</h3>
-              <p
-                style="
-                  font-size: 0.85rem;
-                  color: var(--text-secondary);
-                  margin-bottom: 1rem;
-                "
-              >
-                Calculate your ideal daily step target.
-              </p>
-              <div
-                style="
-                  display: grid;
-                  grid-template-columns: repeat(3, 1fr);
-                  gap: 10px;
-                  margin-bottom: 1rem;
-                "
-              >
-                <div>
-                  <label
-                    style="font-size: 0.85rem; color: var(--text-secondary)"
-                    >Age (yr)</label
-                  >
-                  <input
-                    type="number"
-                    id="stepCalcAge"
-                    class="input"
-                    placeholder="e.g. 25"
-                    style="width: 100%"
-                  />
+            <!-- Panel 2: Awards -->
+            <div id="stepPanelAwards" role="tabpanel" aria-labelledby="stepTabAwards" hidden>
+              <div class="st-tabpanel-inner">
+                <div class="st-card">
+                  <div class="st-card__head">
+                    <div>
+                      <h3 class="st-card__title">Daily Step Milestones</h3>
+                      <p class="st-card__sub">Total times reached across your history</p>
+                    </div>
+                  </div>
+                  <div class="st-badges-grid" id="stepDailyBadgesGrid">
+                    <!-- Populated by JS -->
+                  </div>
                 </div>
-                <div>
-                  <label
-                    style="font-size: 0.85rem; color: var(--text-secondary)"
-                    >Weight (kg)</label
-                  >
-                  <input
-                    type="number"
-                    id="stepCalcWeight"
-                    class="input"
-                    placeholder="e.g. 70"
-                    style="width: 100%"
-                  />
-                </div>
-                <div>
-                  <label
-                    style="font-size: 0.85rem; color: var(--text-secondary)"
-                    >Height (cm)</label
-                  >
-                  <input
-                    type="number"
-                    id="stepCalcHeight"
-                    class="input"
-                    placeholder="e.g. 175"
-                    style="width: 100%"
-                  />
+
+                <div class="st-card">
+                  <div class="st-card__head">
+                    <div>
+                      <h3 class="st-card__title">Combo Day Streaks</h3>
+                      <p class="st-card__sub">Consecutive days hitting your daily goal</p>
+                    </div>
+                  </div>
+                  <div class="st-badges-grid" id="stepComboBadgesGrid">
+                    <!-- Populated by JS -->
+                  </div>
                 </div>
               </div>
-              <button
-                class="btn btn--primary"
-                id="btnCalculateSmartStepGoal"
-                style="width: 100%"
-              >
-                Calculate Ideal Steps
-              </button>
             </div>
 
-            <div
-              class="card"
-              style="
-                border: 1px solid var(--danger);
-                background: var(--danger-light);
-              "
-            >
-              <h3 class="card__title" style="color: var(--danger)">
-                Danger Zone
-              </h3>
-              <p
-                style="
-                  color: var(--text-secondary);
-                  font-size: 0.9rem;
-                  margin: 0.5rem 0 1rem 0;
-                "
-              >
-                This will permanently delete all step data.
-              </p>
-              <button
-                class="btn btn--danger"
-                style="width: 100%"
-                id="btnResetStepData"
-              >
-                Reset Step Data
-              </button>
+            <!-- Panel 3: Weight + Smart Goal Analyzer + Danger Zone -->
+            <div id="stepPanelWeight" role="tabpanel" aria-labelledby="stepTabWeight" hidden>
+              <div class="st-tabpanel-inner">
+                <div class="st-card">
+                  <div class="st-card__head">
+                    <div>
+                      <h3 class="st-card__title">Weight Progress</h3>
+                      <p class="st-card__sub">Stored inside Step Tracker only</p>
+                    </div>
+                  </div>
+                  <div class="st-weight-hero">
+                    <span class="st-weight-current" id="stepWeightCurrent">— kg</span>
+                    <span class="st-weight-left" id="stepWeightLeftBadge">No goal set</span>
+                  </div>
+                  <p class="st-weight-msg" id="stepWeightEncourageMsg">Log your weight to see your trend.</p>
+                  <div id="stepWeightChartWrap">
+                    <!-- Inline SVG line chart populated by JS -->
+                  </div>
+
+                  <div class="st-weight-form" style="margin-top: 12px">
+                    <div class="st-field">
+                      <label for="stepWeightInput">Weight (kg)</label>
+                      <input type="number" step="0.1" min="20" max="300" id="stepWeightInput" class="input" placeholder="e.g. 68.5" />
+                    </div>
+                    <div class="st-field">
+                      <label for="stepWeightDateInput">Date</label>
+                      <input type="date" id="stepWeightDateInput" class="input" />
+                    </div>
+                    <div class="st-field">
+                      <label for="stepGoalWeightInput">Goal Weight (kg)</label>
+                      <input type="number" step="0.1" min="20" max="300" id="stepGoalWeightInput" class="input" placeholder="Optional" />
+                    </div>
+                    <div class="st-field" style="justify-content: flex-end">
+                      <button type="button" class="st-btn-crimson" id="btnLogStepWeight">Log Weight</button>
+                    </div>
+                  </div>
+
+                  <div class="st-weight-list" id="stepWeightHistoryList">
+                    <!-- Recent entries populated by JS -->
+                  </div>
+                </div>
+
+                <!-- Smart Goal Analyzer -->
+                <div class="st-card">
+                  <div class="st-card__head">
+                    <div>
+                      <h3 class="st-card__title">Smart Goal Analyzer</h3>
+                      <p class="st-card__sub">Estimate a personal daily step target</p>
+                    </div>
+                  </div>
+                  <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px">
+                    <div class="st-field">
+                      <label for="stepCalcAge">Age (yr)</label>
+                      <input type="number" id="stepCalcAge" class="input" placeholder="25" min="10" max="100" />
+                    </div>
+                    <div class="st-field">
+                      <label for="stepCalcWeight">Weight (kg)</label>
+                      <input type="number" step="0.1" id="stepCalcWeight" class="input" placeholder="65" min="20" max="300" />
+                    </div>
+                    <div class="st-field">
+                      <label for="stepCalcHeight">Height (cm)</label>
+                      <input type="number" step="0.5" id="stepCalcHeight" class="input" placeholder="170" min="80" max="250" />
+                    </div>
+                  </div>
+                  <div id="stepSmartGoalResult" style="display: none; margin-bottom: 10px; font-size: 0.86rem; color: var(--st-green-hi); font-weight: 700"></div>
+                  <div style="display: flex; gap: 8px">
+                    <button type="button" class="st-btn-ghost" id="btnCalculateSmartStepGoal" style="flex: 1">Calculate</button>
+                    <button type="button" class="st-btn-crimson" id="btnUseSmartStepGoal" style="flex: 1; display: none">Use this goal</button>
+                  </div>
+                </div>
+
+                <!-- Danger Zone -->
+                <div class="st-card st-danger-card">
+                  <h3 class="st-card__title" style="color: #fca5a5">Danger Zone</h3>
+                  <p class="st-card__sub" style="margin-bottom: 12px">
+                    Permanently deletes all saved web &amp; native step history, weight logs, and resets the widget.
+                  </p>
+                  <button type="button" class="st-btn-danger" id="btnResetStepData" style="width: 100%">
+                    Reset All Step Data
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
+
+          <!-- ===== STEP TRACKER DIALOGS / BOTTOM SHEETS ===== -->
+          <dialog id="stepManualDialog" class="st-dialog st-sheet" closedby="any" aria-labelledby="stepManualDialogTitle" data-module="step">
+            <div class="st-sheet__handle" aria-hidden="true"></div>
+            <div class="st-dialog__head">
+              <h1 id="stepManualDialogTitle" class="st-dialog__title">Add Steps Manually</h1>
+              <button type="button" class="st-dialog__close" data-st-close="stepManualDialog" aria-label="Close">✕</button>
+            </div>
+            <div class="st-dialog__body">
+              <p class="st-card__sub" style="margin: 0">
+                Stored separately as manual steps and added on top of native sensor totals.
+              </p>
+              <div class="st-quick-grid" id="stepManualQuickGrid">
+                <button type="button" class="st-quick-chip step-quick-btn" data-amount="500">+500</button>
+                <button type="button" class="st-quick-chip step-quick-btn" data-amount="1000">+1,000</button>
+                <button type="button" class="st-quick-chip step-quick-btn" data-amount="2500">+2,500</button>
+                <button type="button" class="st-quick-chip step-quick-btn" data-amount="5000">+5,000</button>
+              </div>
+              <div class="st-weight-form" style="margin-bottom: 0">
+                <div class="st-field">
+                  <label for="stepCustomInput">Steps</label>
+                  <input type="number" inputmode="numeric" id="stepCustomInput" class="input" placeholder="e.g. 1500" min="1" max="100000" step="1" autofocus />
+                </div>
+                <div class="st-field">
+                  <label for="stepManualTimeInput">Time</label>
+                  <input type="time" id="stepManualTimeInput" class="input" />
+                </div>
+              </div>
+              <p class="st-form-error" id="stepManualError" role="alert" hidden></p>
+            </div>
+            <div class="st-dialog__foot">
+              <button type="button" class="st-btn-ghost" data-st-close="stepManualDialog">Cancel</button>
+              <button type="button" class="st-btn-crimson" id="stepCustomBtn">Add Steps</button>
+            </div>
+          </dialog>
+
+          <dialog id="stepGoalDialog" class="st-dialog st-sheet" closedby="any" aria-labelledby="stepGoalDialogTitle" data-module="step">
+            <div class="st-sheet__handle" aria-hidden="true"></div>
+            <div class="st-dialog__head">
+              <h1 id="stepGoalDialogTitle" class="st-dialog__title">Daily Step Goal</h1>
+              <button type="button" class="st-dialog__close" data-st-close="stepGoalDialog" aria-label="Close">✕</button>
+            </div>
+            <div class="st-dialog__body">
+              <div id="stepGoalPickerHost" class="st-goal-picker-host"></div>
+            </div>
+            <div class="st-dialog__foot">
+              <button type="button" class="st-btn-ghost" data-st-close="stepGoalDialog">Cancel</button>
+              <button type="button" class="st-btn-crimson" id="btnSaveStepGoal">Save Goal</button>
+            </div>
+          </dialog>
+
+          <dialog id="stepBmiDialog" class="st-dialog st-sheet" closedby="any" aria-labelledby="stepBmiDialogTitle" data-module="step">
+            <div class="st-sheet__handle" aria-hidden="true"></div>
+            <div class="st-dialog__head">
+              <h1 id="stepBmiDialogTitle" class="st-dialog__title">Calculate BMI</h1>
+              <button type="button" class="st-dialog__close" data-st-close="stepBmiDialog" aria-label="Close">✕</button>
+            </div>
+            <div class="st-dialog__body">
+              <p class="st-card__sub" style="margin: 0">
+                Saved in Step Tracker only and synced to your stride, calories, and home widget.
+              </p>
+              <div class="st-weight-form" style="margin-bottom: 0">
+                <div class="st-field">
+                  <label for="stepBmiHeightInput">Height (cm)</label>
+                  <input type="number" inputmode="decimal" step="0.5" min="80" max="250" id="stepBmiHeightInput" class="input" autofocus />
+                </div>
+                <div class="st-field">
+                  <label for="stepBmiWeightInput">Weight (kg)</label>
+                  <input type="number" inputmode="decimal" step="0.1" min="20" max="300" id="stepBmiWeightInput" class="input" />
+                </div>
+              </div>
+              <div class="st-summary-box" style="text-align: center">
+                <div class="st-summary-box__label">Preview BMI</div>
+                <div class="st-summary-box__val" id="stepBmiPreviewVal">—</div>
+              </div>
+              <p class="st-form-error" id="stepBmiError" role="alert" hidden></p>
+            </div>
+            <div class="st-dialog__foot">
+              <button type="button" class="st-btn-ghost" data-st-close="stepBmiDialog">Cancel</button>
+              <button type="button" class="st-btn-crimson" id="btnSaveStepBmi">Save &amp; Sync</button>
+            </div>
+          </dialog>
+
+          <dialog id="stepDayDetailDialog" class="st-dialog st-sheet" closedby="any" aria-labelledby="stepDayDetailTitle" data-module="step">
+            <div class="st-sheet__handle" aria-hidden="true"></div>
+            <div class="st-dialog__head">
+              <h1 id="stepDayDetailTitle" class="st-dialog__title">Day Summary</h1>
+              <button type="button" class="st-dialog__close" data-st-close="stepDayDetailDialog" aria-label="Close">✕</button>
+            </div>
+            <div class="st-dialog__body">
+              <div class="st-summary-strip">
+                <div class="st-summary-box">
+                  <div class="st-summary-box__label">Total Steps</div>
+                  <div class="st-summary-box__val" id="stepDayDetailTotal">0</div>
+                </div>
+                <div class="st-summary-box">
+                  <div class="st-summary-box__label">Native Sensor</div>
+                  <div class="st-summary-box__val" id="stepDayDetailNative">0</div>
+                </div>
+              </div>
+              <div class="st-summary-strip">
+                <div class="st-summary-box">
+                  <div class="st-summary-box__label">Distance</div>
+                  <div class="st-summary-box__val" id="stepDayDetailDist">0.00 km</div>
+                </div>
+                <div class="st-summary-box">
+                  <div class="st-summary-box__label">Calories / Active</div>
+                  <div class="st-summary-box__val" id="stepDayDetailCalAct">0 kcal · 0m</div>
+                </div>
+              </div>
+              <div class="st-field">
+                <label for="stepDayManualInput">Manual Steps (only edits manual amount)</label>
+                <input type="number" id="stepDayManualInput" class="input" min="0" max="100000" />
+              </div>
+            </div>
+            <div class="st-dialog__foot">
+              <button type="button" class="st-btn-danger" id="btnStepDayDeleteManual">Delete Manual</button>
+              <button type="button" class="st-btn-crimson" id="btnStepDaySaveManual">Save Manual</button>
+            </div>
+          </dialog>
+
+          <dialog id="stepPrefsDialog" class="st-dialog st-sheet" closedby="any" aria-labelledby="stepPrefsDialogTitle" data-module="step">
+            <div class="st-sheet__handle" aria-hidden="true"></div>
+            <div class="st-dialog__head">
+              <h1 id="stepPrefsDialogTitle" class="st-dialog__title">Step Preferences</h1>
+              <button type="button" class="st-dialog__close" data-st-close="stepPrefsDialog" aria-label="Close">✕</button>
+            </div>
+            <div class="st-dialog__body">
+              <!-- Unit Toggle -->
+              <div class="st-field">
+                <label>Distance Unit (stored in metric)</label>
+                <div class="st-segmented" id="stepPrefUnitGroup" style="margin-bottom: 0">
+                  <button type="button" class="st-seg-btn" data-step-unit="km" aria-pressed="true">Kilometers (km)</button>
+                  <button type="button" class="st-seg-btn" data-step-unit="mi" aria-pressed="false">Miles (mi)</button>
+                </div>
+              </div>
+
+              <!-- Reusable Daily Step Goal Picker (1,000 – 100,000) -->
+              <div id="stepPrefsGoalPickerHost" class="st-goal-picker-host"></div>
+
+              <!-- Height, Weight, Gender -->
+              <div class="st-weight-form" style="margin-bottom: 0">
+                <div class="st-field">
+                  <label for="stepPrefHeight">Height (cm)</label>
+                  <input type="number" step="0.5" min="80" max="250" id="stepPrefHeight" class="input" />
+                </div>
+                <div class="st-field">
+                  <label for="stepPrefWeight">Weight (kg)</label>
+                  <input type="number" step="0.1" min="20" max="300" id="stepPrefWeight" class="input" />
+                </div>
+              </div>
+              <div class="st-field">
+                <label for="stepPrefGender">Gender (optional)</label>
+                <select id="stepPrefGender" class="input">
+                  <option value="">Prefer not to say</option>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+
+              <!-- In-App Reminders -->
+              <div class="st-switch-row">
+                <div>
+                  <label for="stepPrefReminderOn">Daily In-App Reminder</label>
+                  <small>Shows a banner if goal is not yet reached</small>
+                </div>
+                <input type="checkbox" id="stepPrefReminderOn" class="st-switch-input" />
+              </div>
+              <div class="st-field" id="stepPrefReminderTimeWrap">
+                <label for="stepPrefReminderTime">Reminder Time (IST)</label>
+                <input type="time" id="stepPrefReminderTime" class="input" />
+              </div>
+              <div class="st-switch-row">
+                <div>
+                  <label for="stepPrefAlmostNudge">Goal Almost Reached Nudge</label>
+                  <small>Nudge when you reach 80%–99% of your goal</small>
+                </div>
+                <input type="checkbox" id="stepPrefAlmostNudge" class="st-switch-input" />
+              </div>
+
+              <!-- Widget Preview Card -->
+              <div>
+                <div class="st-summary-box__label" style="margin-bottom: 6px">Home Widget Preview</div>
+                <div class="st-widget-preview" id="stepWidgetPreviewCard">
+                  <div class="st-widget-preview__top">
+                    <span class="st-widget-preview__icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M4 18L20 6M4 18h5M20 6h-5"/>
+                      </svg>
+                    </span>
+                    <div>
+                      <div class="st-widget-preview__steps" id="stepWidgetPrevSteps">0 / 10,000</div>
+                      <div class="st-widget-preview__sub">
+                        <span id="stepWidgetPrevSub">0% · 0.0 km</span>
+                        <span class="st-widget-preview__paused" id="stepWidgetPrevPaused" hidden>Paused</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="st-widget-preview__bar">
+                    <div class="st-widget-preview__fill" id="stepWidgetPrevFill" style="width: 0%"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Battery Setup Card -->
+              <div class="st-battery-box">
+                <strong>Background Battery Setup (Android)</strong>
+                For reliable step counting with the screen off, set MeShine to <em>Unrestricted</em> in Android Settings → Apps → MeShine → Battery, and keep Physical Activity permission enabled.
+              </div>
+
+              <!-- Hidden Step Debug Card (tap version 5 times) -->
+              <div style="text-align: center">
+                <span id="stepVersionTapTarget" class="st-version-tap">Step Preferences · v1.0</span>
+              </div>
+              <div id="stepDebugCard" class="st-card" style="display: none; margin-bottom: 0; border-style: dashed">
+                <div class="st-card__head" style="margin-bottom: 6px">
+                  <h3 class="st-card__title" style="font-size: 0.88rem">Step Debug</h3>
+                  <button type="button" id="btnStepDebugRefresh" class="st-btn-ghost" style="min-height: 34px; padding: 0 10px; font-size: 0.76rem">Refresh</button>
+                </div>
+                <div class="st-debug-grid">
+                  <span>Native today total</span><strong id="stepDebugNativeToday">0</strong>
+                  <span>Web today total</span><strong id="stepDebugWebToday">0</strong>
+                  <span>counter_enabled</span><strong id="stepDebugCounterEnabled">false</strong>
+                  <span>Last sync time</span><strong id="stepDebugLastSync">Never</strong>
+                  <span>Sensor type</span><strong id="stepDebugSensorType">NONE</strong>
+                  <span>Baseline</span><strong id="stepDebugBaseline">-1</strong>
+                  <span>Date key</span><strong id="stepDebugDateKey">-</strong>
+                </div>
+              </div>
+            </div>
+            <div class="st-dialog__foot">
+              <button type="button" class="st-btn-ghost" data-st-close="stepPrefsDialog">Close</button>
+              <button type="button" class="st-btn-crimson" id="btnSaveStepPrefs">Save Preferences</button>
+            </div>
+          </dialog>
+
+          <dialog id="stepConfirmDialog" class="st-dialog" closedby="any" aria-labelledby="stepConfirmTitle" data-module="step">
+            <div class="st-dialog__head">
+              <h1 id="stepConfirmTitle" class="st-dialog__title">Confirm Action</h1>
+            </div>
+            <div class="st-dialog__body">
+              <p id="stepConfirmMessage" style="margin: 0; font-size: 0.9rem; color: var(--st-muted); line-height: 1.45"></p>
+            </div>
+            <form method="dialog" class="st-dialog__foot">
+              <button type="submit" value="cancel" class="st-btn-ghost" autofocus>Cancel</button>
+              <button type="submit" value="confirm" id="btnStepConfirmOk" class="st-btn-danger">Confirm</button>
+            </form>
+          </dialog>
         </main>
 
         <footer class="footer">
@@ -5874,7 +7045,12 @@
 
       <script defer src="js/workoutSmart.js"></script>
       <script defer src="js/sleepEngine.js"></script>
+      <script defer src="js/waterEngine.js"></script>
+      <script defer src="js/stepSource.js"></script>
+      <script defer src="js/stepEngine.js"></script>
+      <script defer src="js/drawerBehavior.js"></script>
       <script defer src="js/app.js?v=4"></script>
+      <script defer src="js/sleepAlarm.js"></script>
 
       <!-- Sidebar ko haath se left swipe karne par automatic band karne ka code -->
       <script>

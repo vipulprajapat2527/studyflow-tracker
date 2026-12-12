@@ -67,6 +67,9 @@ function switchLifeFlowModule(moduleKey) {
   // Open default view for the selected module
   const targetView = MODULE_CONFIG[moduleKey].defaultView;
   openView(targetView);
+  if (window.appDrawer && typeof window.appDrawer.close === "function") {
+    window.appDrawer.close();
+  }
 }
 
 function applyLifeFlowTheme(themeName) {
@@ -584,9 +587,14 @@ function navigateTo(view) {
   const target = $(`#view-${view}`);
   if (target) target.classList.add("view--active");
   $$(`[data-view="${view}"]`).forEach((n) => n.classList.add("active"));
-  els.sidebar.classList.remove("open");
-  document.getElementById("sidebarOverlay")?.classList.remove("active");
-  document.body.classList.remove("sidebar-open");
+  if (window.appDrawer && typeof window.appDrawer.close === "function") {
+    window.appDrawer.close();
+  } else {
+    els.sidebar.classList.remove("open", "active");
+    document.getElementById("sidebarOverlay")?.classList.remove("active");
+    document.body.classList.remove("sidebar-open");
+    document.documentElement.classList.remove("sidebar-open");
+  }
 }
 
 function renderGreeting() {
@@ -1308,9 +1316,24 @@ function bindEvents() {
       saveState();
     });
   }
-  els.menuToggle.addEventListener("click", () =>
-    els.sidebar.classList.toggle("open"),
-  );
+  if (window.DrawerBehavior && typeof window.DrawerBehavior.attach === "function") {
+    if (window.appDrawer && typeof window.appDrawer.destroy === "function") {
+      window.appDrawer.destroy();
+    }
+    window.appDrawer = window.DrawerBehavior.attach({
+      drawer: els.sidebar,
+      toggleButton: els.menuToggle,
+      backdropId: "appScrim",
+      backdropClass: "app-scrim",
+      openClasses: ["open", "active"],
+      bodyOpenClass: "sidebar-open",
+      mobileQuery: "(max-width: 768px)",
+    });
+  } else if (els.menuToggle) {
+    els.menuToggle.addEventListener("click", () =>
+      els.sidebar.classList.toggle("open"),
+    );
+  }
 
   $$(".nav-item, .mobile-nav__item").forEach((btn) => {
     btn.addEventListener("click", () => navigateTo(btn.dataset.view));
@@ -1839,10 +1862,18 @@ function renderQuickNotes() {
   });
 }
 
-// Sidebar overlay close logic
+// Sidebar overlay close logic (legacy #sidebarOverlay compatibility)
 const sidebarOverlayEl = document.getElementById("sidebarOverlay");
 if (sidebarOverlayEl) {
-  const closeSidebarMenu = () => {
+  const closeSidebarMenu = (e) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (window.appDrawer && typeof window.appDrawer.close === "function") {
+      window.appDrawer.close();
+      return;
+    }
     const sb = document.getElementById("sidebar");
     if (sb) sb.classList.remove("open", "active");
     if (typeof els !== "undefined" && els.sidebar) {
@@ -1850,10 +1881,11 @@ if (sidebarOverlayEl) {
     }
     sidebarOverlayEl.classList.remove("active");
     document.body.classList.remove("sidebar-open");
+    document.documentElement.classList.remove("sidebar-open");
   };
 
+  sidebarOverlayEl.addEventListener("pointerdown", closeSidebarMenu);
   sidebarOverlayEl.addEventListener("click", closeSidebarMenu);
-  sidebarOverlayEl.addEventListener("touchstart", closeSidebarMenu);
 }
 
 // ===== LIFEFLOW MINI-APP MODULE MANAGERS =====
@@ -8650,575 +8682,3295 @@ const renderSleep = (function initSleepTrackerUI() {
   document.addEventListener("visibilitychange", syncLiveTimer);
   window.addEventListener("pagehide", stopLiveTimer);
 
+  // Sleep Now auto-wake hook for MeShineAlarm dismissal (reuses existing SleepEngine logic)
+  function completeLiveSessionAt(endTs) {
+    const active = E.getActiveSession();
+    if (!active) return null;
+    const safeEndTs = Number.isFinite(Number(endTs)) && Number(endTs) > 0 ? Number(endTs) : Date.now();
+    if (safeEndTs < active.startTs) return null;
+
+    const timing = E.computeLiveSessionTiming(active.startTs, safeEndTs);
+    if (!timing) return null;
+
+    E.clearActiveSession();
+    stopLiveTimer();
+    const saved = E.addRecord(timing, { confirmedUnusual: false, source: "alarm" });
+    lastSavedLiveRecord = saved;
+    renderAll();
+    return saved;
+  }
+
+  window.SleepUI = { completeLiveSessionAt };
+
   return renderAll;
 })();
 
 // --- WATER TRACKER ---
-let waterData = JSON.parse(localStorage.getItem("lifeflow_premium_water")) || {
-  goal: 2500,
-  logs: [],
-};
-
-function getWaterTodayLogs() {
-  const today = new Date().toLocaleDateString();
-  return waterData.logs.filter((log) => log.date === today);
-}
-
-function renderWater() {
-  // View 1: Dashboard
-  const ringEl = document.getElementById("waterHeroRing");
-  const percEl = document.getElementById("waterHeroPercentage");
-  const textEl = document.getElementById("waterHeroText");
-
-  const todayLogs = getWaterTodayLogs();
-  const todayIntake = todayLogs.reduce((sum, log) => sum + log.hydration, 0);
-  const goal = waterData.goal || 2500;
-
-  let percentage = Math.round((todayIntake / goal) * 100);
-
-  if (ringEl && percEl && textEl) {
-    percEl.textContent = `${percentage}%`;
-    textEl.textContent = `${todayIntake} ml / ${goal} ml`;
-
-    let displayPerc = Math.min(percentage, 100);
-    ringEl.style.background = `conic-gradient(var(--primary) ${displayPerc}%, var(--bg-hover) ${displayPerc}%)`;
+const renderWater = (function initWaterTrackerUI() {
+  const E = window.WaterEngine;
+  if (!E) {
+    console.error("WaterEngine not loaded.");
+    return function noop() {};
   }
 
-  // View 2: Logs
-  const listEl = document.getElementById("waterLogsList");
-  if (listEl) {
-    listEl.innerHTML = "";
-    if (todayLogs.length === 0) {
-      listEl.innerHTML =
-        '<p style="color:var(--text-secondary); text-align:center; padding:1rem;">No drinks logged today.</p>';
-    } else {
-      [...todayLogs].reverse().forEach((log) => {
-        const div = document.createElement("div");
-        div.className = "stat-card";
-        div.style.cssText =
-          "display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;";
+  const RING_R = 94;
+  const RING_C = 2 * Math.PI * RING_R;
 
-        const isNegative = log.hydration < 0;
-        const hydrationColor = isNegative ? "var(--danger)" : "var(--primary)";
-        const sign = isNegative ? "" : "+";
+  let histPeriod = "week"; // "day" | "week" | "month"
+  let histAnchorKey = E.getLocalDateKey(new Date());
+  const nowInit = new Date();
+  let calYear = nowInit.getFullYear();
+  let calMonth = nowInit.getMonth();
+  let selectedCalDateKey = null;
 
-        div.innerHTML = `
-                    <div style="display:flex; align-items:center; gap:12px;">
-                        <div style="font-size:2rem;">${log.icon}</div>
-                        <div>
-                            <strong style="color:var(--text);">${log.time}</strong>
-                            <small style="display:block; color:${isNegative ? "var(--danger)" : "var(--text-secondary)"};">${log.icon} ${log.type} (${log.rawAmount}ml) ➔ <span style="color:${hydrationColor}">${sign}${log.hydration}ml Net</span></small>
-                        </div>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:15px;">
-                        <span style="font-weight:bold; color:${hydrationColor};">${sign}${log.hydration}ml</span>
-                        <button class="btn btn--ghost" style="color:var(--danger); padding:0.3rem;" onclick="deleteWaterLog(${log.id})">🗑️</button>
-                    </div>
-                `;
-        listEl.appendChild(div);
-      });
-    }
+  let lastTodayDateKey = E.getLocalDateKey(new Date());
+  let lastAddedEntryId = null;
+  let undoTimeoutId = null;
+  let reminderIntervalId = null;
+  let firstOpenPromptChecked = false;
+  let editingCupId = null;
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
-  // View 3: Analytics
-  const chartEl = document.getElementById("waterTrendChart");
-  if (chartEl) {
-    chartEl.innerHTML = "";
-
-    // Generate last 7 days keys
-    const recentDays = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      recentDays.push(d.toLocaleDateString());
-    }
-
-    const maxIntake = Math.max(
-      goal,
-      ...recentDays.map((date) => {
-        return waterData.logs
-          .filter((l) => l.date === date)
-          .reduce((sum, l) => sum + l.hydration, 0);
-      }),
+  function prefersReducedMotion() {
+    return (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
     );
-
-    recentDays.forEach((date) => {
-      const dayIntake = waterData.logs
-        .filter((l) => l.date === date)
-        .reduce((sum, l) => sum + l.hydration, 0);
-      const height = (dayIntake / maxIntake) * 100;
-      const bar = document.createElement("div");
-
-      let barColor = "var(--primary)";
-      if (dayIntake >= goal) barColor = "#10b981";
-
-      bar.style.cssText = `width: 12%; height: ${height}%; background: ${barColor}; border-radius: 6px 6px 0 0; position: relative; transition: height 0.3s ease;`;
-      bar.innerHTML = `<span style="position:absolute; top:-22px; width:100%; text-align:center; font-size:0.75rem; font-weight:bold; color:var(--text-secondary);">${dayIntake >= 1000 ? (dayIntake / 1000).toFixed(1) + "L" : dayIntake + "m"}</span>`;
-      chartEl.appendChild(bar);
-    });
   }
-}
 
-// Drink Type Selector
-document.getElementById("waterDrinkTypes")?.addEventListener("click", (e) => {
-  const btn = e.target.closest(".habit-tag-btn");
-  if (btn) {
-    document
-      .querySelectorAll("#waterDrinkTypes .habit-tag-btn")
-      .forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
+  function isWaterModuleActive() {
+    return !document.hidden && document.body.getAttribute("data-active-module") === "water";
   }
-});
 
-// Custom Cups click
-document.querySelectorAll(".water-cup-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const rawAmount = parseInt(btn.getAttribute("data-amount"), 10);
-    logWaterIntake(rawAmount);
-  });
-});
-
-// Custom Input click
-document.getElementById("waterCustomBtn")?.addEventListener("click", () => {
-  const input = document.getElementById("waterCustomInput");
-  const rawAmount = parseInt(input.value, 10);
-  if (!isNaN(rawAmount) && rawAmount > 0) {
-    logWaterIntake(rawAmount);
-    input.value = "";
+  function isWaterDashActive() {
+    if (!isWaterModuleActive()) return false;
+    const dash = document.getElementById("view-water-dashboard");
+    return Boolean(dash && dash.classList.contains("active"));
   }
-});
 
-function logWaterIntake(rawAmount) {
-  const activeTypeBtn = document.querySelector(
-    "#waterDrinkTypes .habit-tag-btn.active",
-  );
-  const multiplier = parseFloat(activeTypeBtn.getAttribute("data-multiplier"));
-  // The text inside the button has the icon and the name. We just want the name. Let's use data-type attribute.
-  const type = activeTypeBtn.getAttribute("data-type");
-  const icon = activeTypeBtn.getAttribute("data-icon");
+  // ===== Subtle Sound Chime & Vibration (optional user prefs) =====
 
-  const hydration = Math.round(rawAmount * multiplier);
+  function playGentleChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.16);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.34);
+      setTimeout(() => ctx.close?.().catch?.(() => {}), 500);
+    } catch {
+      // ignore autoplay/audio restrictions
+    }
+  }
 
-  waterData.logs.push({
-    id: Date.now(),
-    date: new Date().toLocaleDateString(),
-    time: new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    }),
-    rawAmount,
-    hydration,
-    type,
-    icon,
-  });
+  function triggerAlertFeedback(prefs) {
+    if (prefs.soundOn) playGentleChime();
+    if (prefs.vibrationOn && typeof navigator.vibrate === "function") {
+      try {
+        navigator.vibrate([110, 60, 110]);
+      } catch {
+        // ignore
+      }
+    }
+  }
 
-  localStorage.setItem("lifeflow_premium_water", JSON.stringify(waterData));
-  renderWater();
-}
+  // ===== Reminder Timer & Midnight Rollover Lifecycle =====
 
-window.deleteWaterLog = (id) => {
-  waterData.logs = waterData.logs.filter((log) => log.id !== id);
-  localStorage.setItem("lifeflow_premium_water", JSON.stringify(waterData));
-  renderWater();
-};
+  function stopReminderTimer() {
+    if (reminderIntervalId !== null) {
+      clearInterval(reminderIntervalId);
+      reminderIntervalId = null;
+    }
+  }
 
-document
-  .getElementById("btnCalculateWaterGoal")
-  ?.addEventListener("click", () => {
-    const weight = parseFloat(document.getElementById("waterCalcWeight").value);
-    const activity = document.getElementById("waterCalcActivity").value;
-
-    if (isNaN(weight) || weight <= 0) {
-      alert("Please enter a valid weight in kg.");
+  function checkReminderAndRollover() {
+    const currentKey = E.getLocalDateKey(new Date());
+    if (currentKey !== lastTodayDateKey) {
+      lastTodayDateKey = currentKey;
+      histAnchorKey = currentKey;
+      renderAll();
       return;
     }
 
-    let newGoal = weight * 35;
-    if (activity === "high") newGoal += 500;
+    const prefs = E.getPrefs();
+    const status = E.getReminderStatus(Date.now());
+    const banner = document.getElementById("waterReminderBanner");
+    const miniRem = document.getElementById("waterMiniReminder");
+    const miniRemSub = document.getElementById("waterMiniReminderSub");
 
-    waterData.goal = Math.round(newGoal);
-    localStorage.setItem("lifeflow_premium_water", JSON.stringify(waterData));
-    renderWater();
-    alert(`Goal updated to ${waterData.goal} ml`);
-  });
+    if (miniRem) miniRem.textContent = status.nextLabel;
+    if (miniRemSub) {
+      miniRemSub.textContent = !status.enabled
+        ? "Disabled"
+        : status.isQuiet
+          ? "Muted at night"
+          : status.isDue
+            ? "Due now"
+            : "Next alert";
+    }
 
-document.getElementById("btnResetWaterData")?.addEventListener("click", () => {
-  if (confirm("Are you sure you want to delete all premium water data?")) {
-    localStorage.removeItem("lifeflow_premium_water");
-    waterData = { goal: 2500, logs: [] };
-    renderWater();
-  }
-});
+    if (banner) {
+      banner.hidden = !(status.enabled && status.isDue);
+    }
 
-// --- STEP TRACKER ---
-let currentStepDate = new Date();
-let isAutoTracking = false;
-let lastStepTime = 0;
-let stepDebounceMs = 300;
-let currentSpeedStr = "0.0 km/h";
-
-function handleMotion(event) {
-  if (!isAutoTracking) return;
-  const acc = event.accelerationIncludingGravity || event.acceleration;
-  if (!acc) return;
-
-  const x = acc.x || 0;
-  const y = acc.y || 0;
-  const z = acc.z || 0;
-  const magnitude = Math.sqrt(x * x + y * y + z * z);
-
-  if (magnitude > 13) {
-    const now = Date.now();
-    if (now - lastStepTime > stepDebounceMs) {
-      const timeDiff = (now - lastStepTime) / 1000;
-      if (timeDiff > 0 && timeDiff < 2) {
-        const speed = (0.75 / timeDiff) * 3.6;
-        currentSpeedStr = speed.toFixed(1) + " km/h";
+    if (status.enabled && status.shouldNotifySystem) {
+      E.markReminderNotified(Date.now());
+      triggerAlertFeedback(prefs);
+      if (
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          const today = E.getTodaySummary(currentKey);
+          new Notification("Time to drink water", {
+            body: `Today: ${E.formatProgressPair(today.effectiveMl, today.goalMl, prefs.unit)}`,
+            tag: "meshine-water-reminder",
+          });
+        } catch {
+          // fallback to in-app banner already shown
+        }
       }
-      lastStepTime = now;
-      addSteps(1);
     }
   }
-}
 
-function getStepKey(dateObj) {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
-  const d = String(dateObj.getDate()).padStart(2, "0");
-  return `steps_${y}-${m}-${d}`;
-}
-
-function getStepsForDate(dateObj) {
-  return parseInt(localStorage.getItem(getStepKey(dateObj)) || "0", 10);
-}
-
-function setStepsForDate(dateObj, steps) {
-  localStorage.setItem(getStepKey(dateObj), steps.toString());
-}
-
-function getStepGoal() {
-  return parseInt(localStorage.getItem("lifeflow_step_goal") || "10000", 10);
-}
-
-function setStepGoal(goal) {
-  localStorage.setItem("lifeflow_step_goal", goal.toString());
-}
-
-function calculateStepStreak() {
-  let streak = 0;
-  let goal = getStepGoal();
-  let d = new Date();
-
-  if (getStepsForDate(d) >= goal) {
-    streak++;
-  }
-
-  d.setDate(d.getDate() - 1);
-  while (true) {
-    if (getStepsForDate(d) >= goal) {
-      streak++;
-      d.setDate(d.getDate() - 1);
+  function syncTimersAndFirstOpen() {
+    if (isWaterModuleActive()) {
+      checkReminderAndRollover();
+      if (reminderIntervalId === null) {
+        reminderIntervalId = window.setInterval(checkReminderAndRollover, 30000);
+      }
+      if (!firstOpenPromptChecked && isWaterDashActive()) {
+        firstOpenPromptChecked = true;
+        const prefs = E.getPrefs();
+        if (!prefs.goalConfigured) {
+          openGoalDialog();
+        }
+      }
     } else {
-      break;
+      stopReminderTimer();
     }
   }
-  return streak;
-}
 
-function renderSteps() {
-  const today = new Date();
-  const todaySteps = getStepsForDate(today);
-  const goal = getStepGoal();
+  // ===== Native Dialog Helpers =====
 
-  // Dashboard
-  const streakEl = document.getElementById("stepStreakBadge");
-  if (streakEl)
-    streakEl.textContent = `🔥 ${calculateStepStreak()} Days Streak`;
+  function openWaterConfirmDialog({
+    title,
+    message,
+    confirmLabel = "Confirm",
+    confirmClass = "btn--danger",
+  }) {
+    const dialog = document.getElementById("waterConfirmDialog");
+    const titleEl = document.getElementById("waterConfirmTitle");
+    const msgEl = document.getElementById("waterConfirmMessage");
+    const okBtn = document.getElementById("btnWaterConfirmOk");
+    const cancelBtn = document.getElementById("btnWaterConfirmCancel");
 
-  const percentage = Math.min(Math.round((todaySteps / goal) * 100), 100);
-  const ringEl = document.getElementById("stepHeroRing");
-  const percEl = document.getElementById("stepHeroPercentage");
-  const textEl = document.getElementById("stepHeroText");
-
-  if (ringEl)
-    ringEl.style.background = `conic-gradient(var(--primary) ${percentage}%, var(--bg-hover) ${percentage}%)`;
-  if (percEl) percEl.textContent = `${percentage}%`;
-  if (textEl)
-    textEl.textContent = `${todaySteps.toLocaleString()} / ${goal.toLocaleString()} Steps`;
-
-  const calEl = document.getElementById("stepCalorieTotal");
-  if (calEl) calEl.textContent = `${Math.round(todaySteps * 0.04)} kcal`;
-
-  const distEl = document.getElementById("stepDistanceTotal");
-  if (distEl)
-    distEl.textContent = `${((todaySteps * 0.75) / 1000).toFixed(1)} km`;
-
-  const timeEl = document.getElementById("stepActiveTimeTotal");
-  if (timeEl) timeEl.textContent = `${Math.round(todaySteps / 100)} mins`;
-
-  const speedEl = document.getElementById("stepSpeedCurrent");
-  if (speedEl) {
-    speedEl.textContent =
-      typeof isAutoTracking !== "undefined" && isAutoTracking
-        ? currentSpeedStr
-        : "0.0 km/h";
-  }
-
-  renderStepCalendar();
-  renderStepAnalytics();
-
-  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.StepBackground) {
-    window.Capacitor.Plugins.StepBackground.syncWidgetData({ steps: todaySteps, goal: goal });
-  }
-}
-
-function renderStepCalendar() {
-  const grid = document.getElementById("stepCalendarGrid");
-  const monthYear = document.getElementById("stepCalMonthYear");
-  if (!grid || !monthYear) return;
-
-  const y = currentStepDate.getFullYear();
-  const m = currentStepDate.getMonth();
-
-  const monthNames = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ];
-  monthYear.textContent = `${monthNames[m]} ${y}`;
-
-  grid.innerHTML = "";
-
-  const firstDay = new Date(y, m, 1).getDay();
-  const daysInMonth = new Date(y, m + 1, 0).getDate();
-  const goal = getStepGoal();
-
-  for (let i = 0; i < firstDay; i++) {
-    grid.innerHTML += `<div></div>`;
-  }
-
-  for (let i = 1; i <= daysInMonth; i++) {
-    const d = new Date(y, m, i);
-    const steps = getStepsForDate(d);
-    const isToday = d.toDateString() === new Date().toDateString();
-    const achieved = steps >= goal;
-
-    let style = `padding:8px 0; border-radius:4px; font-size:0.9rem; position:relative;`;
-    if (isToday)
-      style += ` background:var(--primary); color:white; font-weight:bold;`;
-
-    let innerHtml = `${i}`;
-    if (achieved) {
-      innerHtml += `<br><span style="font-size:0.7rem;">✅</span>`;
+    if (!dialog || typeof dialog.showModal !== "function") {
+      return Promise.resolve(window.confirm(message ? `${title}\n${message}` : title));
     }
 
-    grid.innerHTML += `<div style="${style}">${innerHtml}</div>`;
-  }
-}
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) {
+      msgEl.textContent = message || "";
+      msgEl.hidden = !message;
+    }
+    if (okBtn) {
+      okBtn.textContent = confirmLabel;
+      okBtn.className = `btn ${confirmClass} wt-action-btn`;
+    }
 
-function renderStepAnalytics() {
-  const chart = document.getElementById("stepTrendChart");
-  if (!chart) return;
-
-  chart.innerHTML =
-    '<div id="stepGoalLine" style="position: absolute; width: 100%; border-top: 2px dashed var(--primary); z-index: 0; left: 0;"></div>';
-  const goal = getStepGoal();
-
-  let maxVal = goal;
-  const pastDays = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const steps = getStepsForDate(d);
-    if (steps > maxVal) maxVal = steps;
-    pastDays.push({ date: d, steps: steps });
-  }
-
-  const goalLine = document.getElementById("stepGoalLine");
-  if (goalLine) {
-    const goalPerc = Math.min((goal / maxVal) * 100, 100);
-    goalLine.style.bottom = `${goalPerc}%`;
+    return new Promise((resolve) => {
+      const onClose = () => {
+        const accepted = dialog.returnValue === "confirm";
+        dialog.returnValue = "";
+        dialog.removeEventListener("close", onClose);
+        resolve(accepted);
+      };
+      dialog.returnValue = "";
+      dialog.addEventListener("close", onClose);
+      dialog.showModal();
+      cancelBtn?.focus();
+    });
   }
 
-  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  // ===== Undo Toast (respects focus so keyboard users never lose Undo) =====
 
-  pastDays.forEach((day) => {
-    const hPerc = Math.min(Math.round((day.steps / maxVal) * 100), 100);
-    const dayLabel = dayNames[day.date.getDay()];
-    const isToday = day.date.toDateString() === new Date().toDateString();
-    const color = isToday ? "var(--primary)" : "var(--primary-light)";
+  function clearUndoTimer() {
+    if (undoTimeoutId !== null) {
+      clearTimeout(undoTimeoutId);
+      undoTimeoutId = null;
+    }
+  }
 
-    const labelVal =
-      day.steps >= 1000 ? (day.steps / 1000).toFixed(1) + "k" : day.steps;
+  function hideUndoToast() {
+    clearUndoTimer();
+    const toast = document.getElementById("waterUndoToast");
+    if (toast) toast.hidden = true;
+  }
 
-    chart.innerHTML += `
-      <div style="display:flex; flex-direction:column; align-items:center; z-index:1; flex:1; height:100%; justify-content:flex-end;">
-          <div style="font-size:0.65rem; color:var(--text-secondary); margin-bottom:4px;">${labelVal}</div>
-          <div style="width:20px; height:${hPerc}%; background:${color}; border-radius:4px 4px 0 0; min-height:4px;"></div>
-          <div style="font-size:0.7rem; color:var(--text-secondary); margin-top:4px;">${dayLabel}</div>
+  function scheduleUndoAutoHide() {
+    clearUndoTimer();
+    undoTimeoutId = window.setTimeout(() => {
+      const toast = document.getElementById("waterUndoToast");
+      if (toast && toast.contains(document.activeElement)) {
+        scheduleUndoAutoHide();
+        return;
+      }
+      hideUndoToast();
+    }, 5500);
+  }
+
+  function showUndoToast(entry) {
+    const toast = document.getElementById("waterUndoToast");
+    const textEl = document.getElementById("waterUndoText");
+    if (!toast || !textEl || !entry) return;
+    lastAddedEntryId = entry.id;
+    textEl.textContent = `Added ${E.formatVolume(entry.amountMl)} ${entry.drinkType}`;
+    toast.hidden = false;
+    scheduleUndoAutoHide();
+  }
+
+  // ===== Add Drink with Celebration Check =====
+
+  function performAddDrink({ amountMl, drinkType, cupName }) {
+    const before = E.getTodaySummary();
+    const added = E.addEntry({ amountMl, drinkType, cupName });
+    if (!added) return;
+    const after = E.getTodaySummary();
+    showUndoToast(added);
+
+    if (!before.goalReached && after.goalReached) {
+      const banner = document.getElementById("waterGoalBanner");
+      if (banner && !prefersReducedMotion()) {
+        banner.classList.remove("wt-celebrate");
+        void banner.offsetWidth;
+        banner.classList.add("wt-celebrate");
+      }
+    }
+  }
+
+  // ===== Slider Sync (Modern Web Guidance range input pattern) =====
+
+  function syncAdjustSlider() {
+    const slider = document.getElementById("waterAdjustSlider");
+    const valEl = document.getElementById("waterAdjustValue");
+    const addBtn = document.getElementById("btnWaterAdjustAdd");
+    const minLbl = document.getElementById("waterAdjustMinLabel");
+    const midLbl = document.getElementById("waterAdjustMidLabel");
+    const maxLbl = document.getElementById("waterAdjustMaxLabel");
+    if (!slider) return;
+
+    const mlVal = Math.max(50, Math.min(1000, Number(slider.value) || 250));
+    slider.style.setProperty("--attr-min", slider.min || "50");
+    slider.style.setProperty("--attr-max", slider.max || "1000");
+    slider.style.setProperty("--control-value", String(mlVal));
+
+    const formatted = E.formatVolume(mlVal);
+    slider.setAttribute("aria-valuetext", formatted);
+    if (valEl) valEl.textContent = formatted;
+    if (addBtn) addBtn.textContent = `Add ${formatted}`;
+    if (minLbl) minLbl.textContent = E.formatVolume(50);
+    if (midLbl) midLbl.textContent = E.formatVolume(500);
+    if (maxLbl) maxLbl.textContent = E.formatVolume(1000);
+  }
+
+  function setAdjustPanelOpen(open) {
+    const panel = document.getElementById("waterAdjustPanel");
+    const toggle = document.getElementById("btnWaterAdjustToggle");
+    const slider = document.getElementById("waterAdjustSlider");
+    if (!panel || !toggle) return;
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open && slider) {
+      const cup = E.getSelectedCup();
+      if (cup) {
+        const snapped = Math.max(50, Math.min(1000, Math.round(cup.amountMl / 50) * 50));
+        slider.value = String(snapped);
+      }
+      syncAdjustSlider();
+      slider.focus();
+    }
+  }
+
+  // ===== 1. Render TODAY Tab =====
+
+  function renderToday() {
+    const prefs = E.getPrefs();
+    const today = E.getTodaySummary();
+    const cup = E.getSelectedCup();
+    const streak = E.getStreak();
+    const avg7 = E.getSevenDayAverage();
+    const remStatus = E.getReminderStatus(Date.now());
+
+    // Hero SVG Ring + Liquid Fill
+    const pctEl = document.getElementById("waterHeroPercentage");
+    const pairEl = document.getElementById("waterHeroText");
+    const progCircle = document.getElementById("waterHeroProgress");
+    const waveGroup = document.getElementById("waterWaveGroup");
+    const heroSvg = document.getElementById("waterHeroSvg");
+
+    if (pctEl) pctEl.textContent = `${today.percentage}%`;
+    if (pairEl) pairEl.textContent = E.formatProgressPair(today.effectiveMl, today.goalMl, prefs.unit);
+
+    const ratio = today.goalMl > 0 ? Math.max(0, Math.min(1, today.effectiveMl / today.goalMl)) : 0;
+    if (progCircle) {
+      progCircle.style.strokeDasharray = String(RING_C);
+      progCircle.style.strokeDashoffset = String(RING_C * (1 - ratio));
+    }
+    if (waveGroup) {
+      // Translate from Y=192 (empty) up to Y=24 (full)
+      const waveY = Math.round(192 - ratio * 168);
+      waveGroup.setAttribute("transform", `translate(0, ${waveY})`);
+    }
+    if (heroSvg) {
+      heroSvg.setAttribute(
+        "aria-label",
+        `Today's hydration: ${today.percentage}%, ${E.formatProgressPair(today.effectiveMl, today.goalMl, prefs.unit)}`
+      );
+    }
+
+    // Goal Reached Celebration Banner
+    const goalBanner = document.getElementById("waterGoalBanner");
+    if (goalBanner) {
+      goalBanner.hidden = !today.goalReached;
+    }
+
+    // Reminder Banner
+    const remBanner = document.getElementById("waterReminderBanner");
+    if (remBanner) {
+      remBanner.hidden = !(remStatus.enabled && remStatus.isDue);
+    }
+
+    // Selected Cup Display
+    if (cup) {
+      const iconEl = document.getElementById("waterSelectedCupIcon");
+      const nameEl = document.getElementById("waterSelectedCupName");
+      const amtEl = document.getElementById("waterSelectedCupAmt");
+      if (iconEl) iconEl.textContent = cup.icon;
+      if (nameEl) nameEl.textContent = cup.name;
+      if (amtEl) amtEl.textContent = E.formatVolume(cup.amountMl, prefs.unit);
+    }
+
+    syncAdjustSlider();
+
+    // 3 Mini Stat Cards
+    const streakEl = document.getElementById("waterMiniStreak");
+    const avgEl = document.getElementById("waterMiniAvg");
+    const remEl = document.getElementById("waterMiniReminder");
+    const remSub = document.getElementById("waterMiniReminderSub");
+
+    if (streakEl) streakEl.textContent = `${streak} ${streak === 1 ? "day" : "days"}`;
+    if (avgEl) avgEl.textContent = E.formatVolume(avg7.dailyAvgMl, prefs.unit);
+    if (remEl) remEl.textContent = remStatus.nextLabel;
+    if (remSub) {
+      remSub.textContent = !remStatus.enabled
+        ? "Disabled"
+        : remStatus.isQuiet
+          ? "Muted at night"
+          : remStatus.isDue
+            ? "Due now"
+            : "Next alert";
+    }
+
+    // Today's Drink List
+    const countEl = document.getElementById("waterTodayCount");
+    const listEl = document.getElementById("waterTodayList");
+    if (countEl) {
+      const n = today.entries.length;
+      countEl.textContent = `${n} ${n === 1 ? "drink" : "drinks"}`;
+    }
+    if (listEl) {
+      if (today.entries.length === 0) {
+        listEl.innerHTML =
+          '<p class="wt-empty-state">Tap + Drink to log your first glass.</p>';
+      } else {
+        listEl.innerHTML = today.entries
+          .map((item) => renderDrinkRowHtml(item, prefs.unit))
+          .join("");
+      }
+    }
+  }
+
+  function renderDrinkRowHtml(item, unit) {
+    const safeId = escapeHtml(item.id);
+    const amtStr = escapeHtml(E.formatVolume(item.amountMl, unit));
+    const effNote =
+      item.factor < 1
+        ? ` <span class="wt-log-row__eff">(${escapeHtml(E.formatVolume(item.effectiveMl, unit))} eff.)</span>`
+        : "";
+    return `
+      <div class="stat-card wt-log-row" data-wt-id="${safeId}">
+        <button
+          type="button"
+          class="wt-log-row__body"
+          data-wt-action="edit"
+          data-wt-id="${safeId}"
+          aria-label="Edit ${escapeHtml(item.drinkType)} ${amtStr} at ${escapeHtml(item.time)}"
+        >
+          <span class="wt-log-row__icon" aria-hidden="true">${escapeHtml(item.icon)}</span>
+          <div class="wt-log-row__info">
+            <strong class="wt-log-row__title">${escapeHtml(item.drinkType)}</strong>
+            <small class="wt-log-row__sub">${escapeHtml(item.time)}${effNote}</small>
+          </div>
+          <span class="wt-log-row__amt">${amtStr}</span>
+        </button>
+        <button
+          type="button"
+          class="wt-delete-btn"
+          data-wt-action="delete"
+          data-wt-id="${safeId}"
+          aria-label="Delete ${escapeHtml(item.drinkType)} entry at ${escapeHtml(item.time)}"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          </svg>
+        </button>
       </div>
     `;
-  });
-}
+  }
 
-function addSteps(amount) {
-  if (amount <= 0 || isNaN(amount)) return;
-  const today = new Date();
-  const current = getStepsForDate(today);
-  setStepsForDate(today, current + amount);
-  renderSteps();
-}
+  // ===== 2. Render HISTORY Tab =====
 
-document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".step-quick-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const amount = parseInt(btn.getAttribute("data-amount"), 10);
-      addSteps(amount);
-    });
-  });
+  function renderHistoryChart(data, unit) {
+    const wrap = document.getElementById("waterHistoryChart");
+    const titleEl = document.getElementById("waterHistChartTitle");
+    const badgeEl = document.getElementById("waterHistGoalBadge");
+    if (!wrap) return;
 
-  document.getElementById("stepCustomBtn")?.addEventListener("click", () => {
-    const input = document.getElementById("stepCustomInput");
-    const val = parseInt(input.value, 10);
-    if (val) {
-      addSteps(val);
-      input.value = "";
+    if (badgeEl) badgeEl.textContent = `Goal: ${E.formatVolume(data.goalMl, unit)}`;
+
+    if (data.mode === "week") {
+      if (titleEl) titleEl.textContent = "Last 7 Days";
+      const buckets = data.buckets;
+      const maxVal = Math.max(data.goalMl * 1.15, ...buckets.map((b) => b.valueMl), 500);
+      const goalBottomPct = Math.min(96, (data.goalMl / maxVal) * 100);
+
+      let html = '<div class="wt-bar-plot">';
+      html += `<div class="wt-goal-line" style="bottom:${goalBottomPct.toFixed(1)}%;"><span class="wt-goal-tag">${escapeHtml(E.formatCompactVolume(data.goalMl, unit))}</span></div>`;
+      html += '<div class="wt-bars-grid">';
+      buckets.forEach((b) => {
+        const has = b.hasData;
+        const pct = has ? Math.min(100, (b.valueMl / maxVal) * 100) : 0;
+        const hitCls = b.valueMl >= data.goalMl ? " wt-bar--goal" : "";
+        html += `
+          <div class="wt-bar-col">
+            <div class="wt-bar${has ? hitCls : " wt-bar--empty"}" style="height:${has ? Math.max(6, pct).toFixed(1) + "%" : "4px"};" title="${escapeHtml(b.tooltip)}">
+              <span class="wt-bar-val${has ? "" : " wt-bar-val--empty"}">${has ? escapeHtml(E.formatCompactVolume(b.valueMl, unit)) : "-"}</span>
+            </div>
+          </div>
+        `;
+      });
+      html += '</div></div><div class="wt-bar-labels">';
+      buckets.forEach((b) => {
+        html += `<span class="wt-bar-day">${escapeHtml(b.label)}</span>`;
+      });
+      html += "</div>";
+      wrap.innerHTML = html;
+      return;
     }
-  });
 
-  document.getElementById("btnSetStepGoal")?.addEventListener("click", () => {
-    const currentGoal = getStepGoal();
-    const goalStr = prompt("Enter new daily step goal:", currentGoal);
-    if (goalStr) {
-      const goal = parseInt(goalStr, 10);
-      if (!isNaN(goal) && goal > 0) {
-        setStepGoal(goal);
-        renderSteps();
+    if (data.mode === "day") {
+      if (titleEl) titleEl.textContent = "Hourly Intake";
+      const buckets = data.buckets; // 24 hours
+      const hasAny = buckets.some((b) => b.hasData);
+      if (!hasAny) {
+        wrap.innerHTML = '<p class="wt-empty-state">No drinks logged on this day.</p>';
+        return;
       }
-    }
-  });
 
-  document
-    .getElementById("btnCalculateSmartStepGoal")
-    ?.addEventListener("click", () => {
-      const age = parseInt(document.getElementById("stepCalcAge").value, 10);
-      const weight = parseInt(
-        document.getElementById("stepCalcWeight").value,
-        10,
-      );
-      const height = parseInt(
-        document.getElementById("stepCalcHeight").value,
-        10,
-      );
-      if (age && weight && height) {
-        const ideal = 6000 + height * 15 + weight * 10 - age * 5;
-        setStepGoal(Math.max(ideal, 1000));
-        renderSteps();
-        alert(`Your ideal daily step goal is calculated as: ${ideal} steps!`);
-      } else {
-        alert("Please fill in all fields (Age, Weight, Height) to calculate.");
-      }
-    });
+      const W = 320;
+      const H = 152;
+      const padL = 16;
+      const padR = 14;
+      const padT = 18;
+      const padB = 24;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const hourlyPace = Math.round(data.goalMl / 12);
+      const maxVal = Math.max(hourlyPace * 1.4, ...buckets.map((b) => b.valueMl), 250);
+      const colW = plotW / 24;
+      const barW = Math.max(5, colW - 3);
+      const refY = padT + plotH - (Math.min(maxVal, hourlyPace) / maxVal) * plotH;
 
-  let lastNativeSteps = -1;
+      let svg = `<svg class="wt-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hourly hydration bars for ${escapeHtml(data.periodTitle)}">`;
+      svg += `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" class="wt-svg-axis"></line>`;
+      svg += `<line x1="${padL}" y1="${refY.toFixed(1)}" x2="${W - padR}" y2="${refY.toFixed(1)}" class="wt-svg-goal"></line>`;
 
-  async function syncNativeSteps() {
-    if (window.Capacitor && Capacitor.Plugins.StepBackground) {
-      try {
-        const res = await Capacitor.Plugins.StepBackground.getSteps();
-        const nativeSteps = res.steps;
-        if (nativeSteps !== -1) {
-          if (lastNativeSteps !== -1 && nativeSteps > lastNativeSteps) {
-            const diff = Math.round(nativeSteps - lastNativeSteps);
-            if (diff > 0) {
-              addSteps(diff);
-            }
-          }
-          lastNativeSteps = nativeSteps;
+      buckets.forEach((b, hr) => {
+        const x = padL + hr * colW + (colW - barW) / 2;
+        if (b.hasData) {
+          const h = Math.max(4, (b.valueMl / maxVal) * plotH);
+          const y = padT + plotH - h;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" class="wt-svg-bar"><title>${escapeHtml(b.tooltip)}</title></rect>`;
+        } else {
+          svg += `<rect x="${x.toFixed(1)}" y="${(padT + plotH - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" class="wt-svg-bar-empty"></rect>`;
         }
-      } catch (e) {
-        console.error("Failed to sync native steps", e);
+        if (hr % 4 === 0 || hr === 23) {
+          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="wt-svg-xlabel">${hr}h</text>`;
+        }
+      });
+      svg += "</svg>";
+      wrap.innerHTML = svg;
+      return;
+    }
+
+    // Month: line/area chart with dots + dotted goal line
+    if (titleEl) titleEl.textContent = "Monthly Hydration Trend";
+    const buckets = data.buckets;
+    const valid = buckets
+      .map((b, idx) => ({ idx, ...b }))
+      .filter((b) => b.hasData);
+
+    if (valid.length === 0) {
+      wrap.innerHTML = '<p class="wt-empty-state">No drinks logged in this month.</p>';
+      return;
+    }
+
+    const W = 320;
+    const H = 156;
+    const padL = 18;
+    const padR = 16;
+    const padT = 20;
+    const padB = 24;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxVal = Math.max(data.goalMl * 1.15, ...valid.map((b) => b.valueMl), 500);
+    const n = buckets.length;
+    const xFor = (i) => (n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+    const yFor = (v) => padT + plotH - (Math.max(0, Math.min(maxVal, v)) / maxVal) * plotH;
+    const goalY = yFor(data.goalMl);
+
+    const coords = valid.map((p) => ({ ...p, x: xFor(p.idx), y: yFor(p.valueMl) }));
+    const lineD = coords
+      .map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+      .join(" ");
+    const areaD =
+      coords.length >= 2
+        ? `${lineD} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+        : "";
+
+    let svg = `
+      <svg class="wt-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly hydration line chart for ${escapeHtml(data.periodTitle)}">
+        <defs>
+          <linearGradient id="wtMonthArea" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.28"></stop>
+            <stop offset="100%" stop-color="var(--primary)" stop-opacity="0"></stop>
+          </linearGradient>
+        </defs>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" class="wt-svg-axis"></line>
+        <line x1="${padL}" y1="${goalY.toFixed(1)}" x2="${W - padR}" y2="${goalY.toFixed(1)}" class="wt-svg-goal"></line>
+        <text x="${W - padR}" y="${Math.max(11, goalY - 4).toFixed(1)}" text-anchor="end" class="wt-svg-goal-text">${escapeHtml(E.formatCompactVolume(data.goalMl, unit))}</text>
+    `;
+    if (areaD) svg += `<path d="${areaD}" fill="url(#wtMonthArea)"></path>`;
+    if (coords.length >= 2) {
+      svg += `<path d="${lineD}" fill="none" stroke="var(--primary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>`;
+    }
+    coords.forEach((c) => {
+      const hitCls = c.valueMl >= data.goalMl ? " wt-svg-dot--goal" : "";
+      svg += `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.4" class="wt-svg-dot${hitCls}"><title>${escapeHtml(c.tooltip)}</title></circle>`;
+    });
+    [0, 7, 14, 21, n - 1].forEach((idx) => {
+      if (idx >= 0 && idx < n) {
+        svg += `<text x="${xFor(idx).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="wt-svg-xlabel">${buckets[idx].label}</text>`;
+      }
+    });
+    svg += "</svg>";
+    wrap.innerHTML = svg;
+  }
+
+  function renderCalendar(unit) {
+    const gridEl = document.getElementById("waterCalGrid");
+    const monthLbl = document.getElementById("waterCalMonthLabel");
+    const detailEl = document.getElementById("waterCalDayDetail");
+    if (!gridEl) return;
+
+    const cal = E.computeMonthCalendar(calYear, calMonth);
+    if (monthLbl) monthLbl.textContent = cal.monthLabel;
+
+    const cells = [];
+    for (let i = 0; i < cal.leadingBlanks; i++) {
+      cells.push('<span class="wt-cal-blank" aria-hidden="true"></span>');
+    }
+
+    let selectedDay = null;
+    cal.days.forEach((d) => {
+      const isSel = selectedCalDateKey === d.dateKey;
+      if (isSel) selectedDay = d;
+      const todayCls = d.isToday ? " wt-cal-cell--today" : "";
+      const selCls = isSel ? " wt-cal-cell--selected" : "";
+      const aria = `${E.formatShortDate(d.dateKey)}, ${d.percentage}% of goal, ${E.formatVolume(d.effectiveMl, unit)}`;
+      cells.push(`
+        <button
+          type="button"
+          class="wt-cal-cell wt-cal--${d.band}${todayCls}${selCls}"
+          data-wt-cal-date="${d.dateKey}"
+          aria-pressed="${isSel ? "true" : "false"}"
+          aria-label="${escapeHtml(aria)}"
+        >
+          <span>${d.dayNum}</span>
+        </button>
+      `);
+    });
+    gridEl.innerHTML = cells.join("");
+
+    if (detailEl) {
+      if (!selectedDay) {
+        detailEl.hidden = true;
+        detailEl.innerHTML = "";
+      } else {
+        detailEl.hidden = false;
+        const head = `
+          <div class="wt-cal-detail__head">
+            <strong>${escapeHtml(E.formatGroupDate(selectedDay.dateKey))}</strong>
+            <span>${escapeHtml(E.formatVolume(selectedDay.effectiveMl, unit))} (${selectedDay.percentage}%)</span>
+          </div>
+        `;
+        if (selectedDay.entries.length === 0) {
+          detailEl.innerHTML = `${head}<p class="wt-cal-detail__empty">No drinks logged on this day.</p>`;
+        } else {
+          const rows = selectedDay.entries.map((item) => renderDrinkRowHtml(item, unit)).join("");
+          detailEl.innerHTML = `${head}<div class="wt-log-list">${rows}</div>`;
+        }
       }
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      syncNativeSteps();
+  function renderHistory() {
+    const prefs = E.getPrefs();
+    document.querySelectorAll("#waterHistoryToggle .wt-segmented__btn").forEach((btn) => {
+      const active = btn.getAttribute("data-wt-period") === histPeriod;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    const todayKey = E.getLocalDateKey(new Date());
+    const nextBtn = document.getElementById("btnWaterHistNext");
+    if (nextBtn) {
+      if (histPeriod === "month") {
+        const aDt = E.parseDateKey(histAnchorKey) || new Date();
+        const tDt = E.parseDateKey(todayKey) || new Date();
+        nextBtn.disabled =
+          aDt.getFullYear() > tDt.getFullYear() ||
+          (aDt.getFullYear() === tDt.getFullYear() && aDt.getMonth() >= tDt.getMonth());
+      } else {
+        nextBtn.disabled = histAnchorKey >= todayKey;
+      }
+    }
+
+    const periodData = E.computeHistoryPeriod(histPeriod, histAnchorKey);
+    const titleEl = document.getElementById("waterHistTitle");
+    const avgEl = document.getElementById("waterHistAvg");
+    const totEl = document.getElementById("waterHistTotal");
+    const hitEl = document.getElementById("waterHistGoalDays");
+    const hitSub = document.getElementById("waterHistGoalSub");
+
+    if (titleEl) titleEl.textContent = periodData.periodTitle;
+    if (avgEl) avgEl.textContent = E.formatVolume(periodData.summary.dailyAvgMl, prefs.unit);
+    if (totEl) totEl.textContent = E.formatVolume(periodData.summary.totalMl, prefs.unit);
+    if (hitEl) {
+      const d = periodData.summary.goalReachedDays;
+      hitEl.textContent = `${d} ${d === 1 ? "day" : "days"}`;
+    }
+    if (hitSub) {
+      hitSub.textContent =
+        histPeriod === "day"
+          ? periodData.summary.goalReachedDays > 0
+            ? "Target met"
+            : "In progress"
+          : `of ${periodData.summary.totalDaysInPeriod} days`;
+    }
+
+    renderHistoryChart(periodData, prefs.unit);
+    renderCalendar(prefs.unit);
+  }
+
+  // ===== 3. Render INSIGHTS Tab =====
+
+  function renderInsights() {
+    const prefs = E.getPrefs();
+    const ins = E.computeInsights();
+
+    const bestAmtEl = document.getElementById("waterInsBestAmt");
+    const bestDayEl = document.getElementById("waterInsBestDay");
+    const avgPctEl = document.getElementById("waterInsAvgPct");
+    const topDrinkEl = document.getElementById("waterInsTopDrink");
+    const topDrinkSub = document.getElementById("waterInsTopDrinkSub");
+    const peakEl = document.getElementById("waterInsPeakTime");
+
+    if (bestAmtEl) {
+      bestAmtEl.textContent = ins.bestDay ? E.formatVolume(ins.bestDay.effectiveMl, prefs.unit) : "--";
+    }
+    if (bestDayEl) {
+      bestDayEl.textContent = ins.bestDay ? E.formatShortDate(ins.bestDay.dateKey) : "No data yet";
+    }
+    if (avgPctEl) {
+      avgPctEl.textContent = ins.avgPctOfGoal !== null ? `${ins.avgPctOfGoal}%` : "--";
+    }
+    if (topDrinkEl) {
+      topDrinkEl.textContent = ins.mostUsedDrink
+        ? `${ins.mostUsedDrink.icon} ${ins.mostUsedDrink.drinkType}`
+        : "--";
+    }
+    if (topDrinkSub) {
+      topDrinkSub.textContent = ins.mostUsedDrink
+        ? `${ins.mostUsedDrink.count} ${ins.mostUsedDrink.count === 1 ? "time" : "times"}`
+        : "Last 7 days";
+    }
+    if (peakEl) {
+      peakEl.textContent = ins.usualTime || "--";
+    }
+
+    // Rule-based tip card
+    const tipCard = document.getElementById("waterTipCard");
+    const tipTitle = document.getElementById("waterTipTitle");
+    const tipDetail = document.getElementById("waterTipDetail");
+    if (tipCard) {
+      if (ins.tip) {
+        tipCard.hidden = false;
+        tipCard.dataset.tone = ins.tip.tone || "info";
+        if (tipTitle) tipTitle.textContent = ins.tip.title;
+        if (tipDetail) tipDetail.textContent = ins.tip.detail;
+      } else {
+        tipCard.hidden = true;
+      }
+    }
+
+    // Water Facts cards (render once)
+    const factsGrid = document.getElementById("waterFactsGrid");
+    if (factsGrid && factsGrid.childElementCount === 0) {
+      factsGrid.innerHTML = E.WATER_FACTS.map(
+        (f) => `
+          <button type="button" class="wt-fact-card" data-wt-fact="${escapeHtml(f.id)}">
+            <span class="wt-fact-tag">${escapeHtml(f.tag)}</span>
+            <strong class="wt-fact-card__title">${escapeHtml(f.title)}</strong>
+            <span class="wt-fact-card__summary">${escapeHtml(f.summary)}</span>
+          </button>
+        `
+      ).join("");
+    }
+  }
+
+  // ===== Cup Picker Dialog =====
+
+  function renderCupList() {
+    const listEl = document.getElementById("waterCupList");
+    if (!listEl) return;
+    const prefs = E.getPrefs();
+    const cups = E.getCups();
+    const selected = E.getSelectedCup();
+    const unitLbl = E.unitLabel(prefs.unit);
+
+    const amtLbl = document.getElementById("waterCustomCupAmtLabel");
+    if (amtLbl) amtLbl.textContent = `Amount (${unitLbl})`;
+
+    listEl.innerHTML = cups
+      .map((c) => {
+        const isSel = selected && c.id === selected.id;
+        const factorPct = Math.round(E.getHydrationFactor(c.drinkType) * 100);
+        const safeId = escapeHtml(c.id);
+        const isEditing = editingCupId === c.id;
+        const editVal = E.formatVolumeNumber(c.amountMl, prefs.unit);
+
+        return `
+          <div class="wt-cup-item${isSel ? " wt-cup-item--active" : ""}">
+            <button
+              type="button"
+              class="wt-cup-item__select"
+              data-cup-select="${safeId}"
+              aria-pressed="${isSel ? "true" : "false"}"
+            >
+              <span class="wt-cup-item__icon" aria-hidden="true">${escapeHtml(c.icon)}</span>
+              <span class="wt-cup-item__text">
+                <strong>${escapeHtml(c.name)}</strong>
+                <small>${escapeHtml(c.drinkType)} · ${factorPct}% factor</small>
+              </span>
+              <span class="wt-cup-item__amt">${escapeHtml(E.formatVolume(c.amountMl, prefs.unit))}</span>
+            </button>
+            <button
+              type="button"
+              class="wt-cup-item__btn"
+              data-cup-edit="${safeId}"
+              aria-label="Edit ${escapeHtml(c.name)} amount"
+            >
+              Edit
+            </button>
+            ${
+              c.custom
+                ? `<button type="button" class="wt-cup-item__btn wt-cup-item__btn--del" data-cup-del="${safeId}" aria-label="Delete ${escapeHtml(c.name)}">✕</button>`
+                : ""
+            }
+            ${
+              isEditing
+                ? `
+                  <div class="wt-cup-inline-edit">
+                    <input type="number" class="input wt-cup-inline-input" data-cup-input="${safeId}" value="${escapeHtml(editVal)}" min="1" step="any" aria-label="New amount in ${unitLbl}" />
+                    <button type="button" class="btn btn--primary wt-cup-inline-save" data-cup-save="${safeId}">Save</button>
+                  </div>
+                `
+                : ""
+            }
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function openCupDialog() {
+    editingCupId = null;
+    renderCupList();
+    const form = document.getElementById("waterCustomCupForm");
+    const toggle = document.getElementById("btnToggleCustomCupForm");
+    if (form) form.hidden = true;
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+    const dialog = document.getElementById("waterCupDialog");
+    if (dialog && typeof dialog.showModal === "function") dialog.showModal();
+  }
+
+  // ===== Daily Goal Calculator Dialog =====
+
+  function updateGoalCalcPreview() {
+    const prefs = E.getPrefs();
+    const weight = Number(document.getElementById("waterGoalWeight")?.value);
+    const exercise = document.getElementById("waterGoalExercise")?.value || "light";
+    const climate = document.getElementById("waterGoalClimate")?.value || "normal";
+    const resultEl = document.getElementById("waterGoalCalcResult");
+    const calcMl = E.calculateDailyGoal({ weightKg: weight, exercise, climate });
+    if (resultEl) resultEl.textContent = E.formatVolume(calcMl, prefs.unit);
+    return calcMl;
+  }
+
+  function openGoalDialog() {
+    const prefs = E.getPrefs();
+    const gEl = document.getElementById("waterGoalGender");
+    const wEl = document.getElementById("waterGoalWeight");
+    const exEl = document.getElementById("waterGoalExercise");
+    const clEl = document.getElementById("waterGoalClimate");
+    const manEl = document.getElementById("waterManualGoalInput");
+
+    if (gEl) gEl.value = prefs.gender || "other";
+    if (wEl) wEl.value = String(prefs.weightKg || 65);
+    if (exEl) exEl.value = prefs.exercise || "light";
+    if (clEl) clEl.value = prefs.climate || "normal";
+    if (manEl) {
+      manEl.value = E.formatVolumeNumber(prefs.goalMl, prefs.unit);
+      manEl.placeholder = `Custom (${E.unitLabel(prefs.unit)})`;
+    }
+    updateGoalCalcPreview();
+
+    const dialog = document.getElementById("waterGoalDialog");
+    if (dialog && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+  }
+
+  // ===== Edit Entry Dialog =====
+
+  function openEditDialog(entryId) {
+    const entry = E.getEntryById(entryId);
+    if (!entry) return;
+    const prefs = E.getPrefs();
+    const idEl = document.getElementById("waterEditId");
+    const dateEl = document.getElementById("waterEditDate");
+    const amtEl = document.getElementById("waterEditAmount");
+    const amtLbl = document.getElementById("waterEditAmountLabel");
+    const timeEl = document.getElementById("waterEditTime");
+    const typeEl = document.getElementById("waterEditDrinkType");
+
+    if (idEl) idEl.value = entry.id;
+    if (dateEl) dateEl.value = entry.dateKey;
+    if (amtLbl) amtLbl.textContent = `Amount (${E.unitLabel(prefs.unit)})`;
+    if (amtEl) amtEl.value = E.formatVolumeNumber(entry.amountMl, prefs.unit);
+    if (timeEl) timeEl.value = entry.time;
+    if (typeEl) typeEl.value = entry.drinkType;
+
+    const dialog = document.getElementById("waterEditDialog");
+    if (dialog && typeof dialog.showModal === "function") {
+      dialog.showModal();
+      amtEl?.focus();
+    }
+  }
+
+  // ===== Water Preferences Dialog =====
+
+  function updatePermStatusText() {
+    const statusEl = document.getElementById("waterPrefPermStatus");
+    const prefs = E.getPrefs();
+    if (!statusEl) return;
+
+    if (!prefs.remindersEnabled) {
+      statusEl.textContent = "";
+      return;
+    }
+    if (typeof Notification === "undefined") {
+      statusEl.textContent = "In-app reminder banners are active while MeShine is open.";
+    } else if (Notification.permission === "granted") {
+      statusEl.textContent = "Notifications enabled — you'll see both browser alerts and in-app banners.";
+    } else if (Notification.permission === "denied") {
+      statusEl.textContent =
+        "Notifications are blocked by your browser — in-app reminder banners will still appear on Today.";
+    } else {
+      statusEl.textContent = "In-app reminder banners are active on Today.";
+    }
+  }
+
+  function syncPrefsDialogUI() {
+    const prefs = E.getPrefs();
+    document.querySelectorAll("#waterUnitToggle .wt-segmented__btn").forEach((btn) => {
+      const active = btn.getAttribute("data-wt-unit") === prefs.unit;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    const goalLbl = document.getElementById("waterPrefGoalLabel");
+    const goalInp = document.getElementById("waterPrefGoalInput");
+    if (goalLbl) goalLbl.textContent = `Daily Goal (${E.unitLabel(prefs.unit)})`;
+    if (goalInp) goalInp.value = E.formatVolumeNumber(prefs.goalMl, prefs.unit);
+
+    const remCb = document.getElementById("waterPrefReminders");
+    const intSel = document.getElementById("waterPrefInterval");
+    const startInp = document.getElementById("waterPrefStartTime");
+    const endInp = document.getElementById("waterPrefEndTime");
+    const muteCb = document.getElementById("waterPrefMuteNight");
+    const qStart = document.getElementById("waterPrefQuietStart");
+    const qEnd = document.getElementById("waterPrefQuietEnd");
+    const qRow = document.getElementById("waterQuietTimesRow");
+    const smartCb = document.getElementById("waterPrefSmartSkip");
+    const soundCb = document.getElementById("waterPrefSound");
+    const vibCb = document.getElementById("waterPrefVibration");
+
+    if (remCb) remCb.checked = Boolean(prefs.remindersEnabled);
+    if (intSel) intSel.value = String(prefs.intervalMin);
+    if (startInp) startInp.value = prefs.startTime;
+    if (endInp) endInp.value = prefs.endTime;
+    if (muteCb) muteCb.checked = Boolean(prefs.muteNight);
+    if (qStart) qStart.value = prefs.quietStart;
+    if (qEnd) qEnd.value = prefs.quietEnd;
+    if (qRow) qRow.style.opacity = prefs.muteNight ? "1" : "0.5";
+    if (smartCb) smartCb.checked = Boolean(prefs.smartSkip);
+    if (soundCb) soundCb.checked = Boolean(prefs.soundOn);
+    if (vibCb) vibCb.checked = Boolean(prefs.vibrationOn);
+
+    updatePermStatusText();
+  }
+
+  function openPrefsDialog() {
+    syncPrefsDialogUI();
+    const dialog = document.getElementById("waterPrefsDialog");
+    if (dialog && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+  }
+
+  // ===== Master Render =====
+
+  function renderAll() {
+    renderToday();
+    renderHistory();
+    renderInsights();
+  }
+
+  E.subscribe(renderAll);
+
+  // ===== Event Wiring (Single delegated handlers, zero leaks) =====
+
+  // Light-dismiss fallback for browsers without native <dialog closedby="any">
+  if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+    const isOutsideDialog = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    document.querySelectorAll('dialog.wt-dialog[closedby="any"]').forEach((dialog) => {
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (e) => {
+        pressedOutside = isOutsideDialog(e, dialog);
+      });
+      dialog.addEventListener("pointerup", (e) => {
+        if (pressedOutside && isOutsideDialog(e, dialog)) dialog.close();
+      });
+    });
+  }
+
+  // Header buttons: Goal & Gear Preferences
+  document.getElementById("btnOpenWaterGoal")?.addEventListener("click", openGoalDialog);
+  document.getElementById("btnOpenWaterPrefs")?.addEventListener("click", openPrefsDialog);
+
+  // In-app Reminder Banner actions
+  document.getElementById("btnWaterBannerDrink")?.addEventListener("click", () => {
+    const cup = E.getSelectedCup();
+    if (cup) {
+      performAddDrink({ amountMl: cup.amountMl, drinkType: cup.drinkType, cupName: cup.name });
+      E.scheduleNextReminder(Date.now());
+      checkReminderAndRollover();
+    }
+  });
+  document.getElementById("btnWaterBannerSnooze")?.addEventListener("click", () => {
+    E.snoozeReminder(15);
+    checkReminderAndRollover();
+  });
+
+  // Big + Drink button with Long Press (~450ms) -> Slide-to-Adjust
+  const quickDrinkBtn = document.getElementById("btnWaterQuickDrink");
+  if (quickDrinkBtn) {
+    let holdTimer = null;
+    let didLongPress = false;
+
+    const cancelHold = () => {
+      if (holdTimer !== null) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    quickDrinkBtn.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      didLongPress = false;
+      cancelHold();
+      holdTimer = window.setTimeout(() => {
+        didLongPress = true;
+        holdTimer = null;
+        setAdjustPanelOpen(true);
+      }, 450);
+    });
+    quickDrinkBtn.addEventListener("pointerup", cancelHold);
+    quickDrinkBtn.addEventListener("pointerleave", cancelHold);
+    quickDrinkBtn.addEventListener("pointercancel", cancelHold);
+
+    quickDrinkBtn.addEventListener("click", () => {
+      if (didLongPress) {
+        didLongPress = false;
+        return;
+      }
+      const cup = E.getSelectedCup();
+      if (cup) {
+        performAddDrink({ amountMl: cup.amountMl, drinkType: cup.drinkType, cupName: cup.name });
+      }
+    });
+  }
+
+  // Selected Cup button -> open Cup Picker sheet
+  document.getElementById("btnWaterCupPicker")?.addEventListener("click", openCupDialog);
+
+  // Slide-to-Adjust controls
+  document.getElementById("btnWaterAdjustToggle")?.addEventListener("click", () => {
+    const panel = document.getElementById("waterAdjustPanel");
+    setAdjustPanelOpen(Boolean(panel && panel.hidden));
+  });
+  document.getElementById("waterAdjustSlider")?.addEventListener("input", syncAdjustSlider);
+  document.getElementById("btnWaterAdjustAdd")?.addEventListener("click", () => {
+    const slider = document.getElementById("waterAdjustSlider");
+    const ml = Math.max(50, Math.min(1000, Number(slider?.value) || 250));
+    const cup = E.getSelectedCup();
+    performAddDrink({
+      amountMl: ml,
+      drinkType: cup ? cup.drinkType : "Water",
+      cupName: cup ? cup.name : "Water",
+    });
+    setAdjustPanelOpen(false);
+  });
+
+  // Undo Toast actions
+  document.getElementById("btnWaterUndo")?.addEventListener("click", () => {
+    if (lastAddedEntryId) {
+      E.deleteEntry(lastAddedEntryId);
+      lastAddedEntryId = null;
+    }
+    hideUndoToast();
+  });
+  document.getElementById("btnWaterUndoClose")?.addEventListener("click", hideUndoToast);
+
+  // Shared delegated edit/delete handler for Today list & History Calendar detail list
+  async function handleDrinkListClick(e) {
+    const delBtn = e.target.closest('[data-wt-action="delete"]');
+    if (delBtn) {
+      const id = delBtn.getAttribute("data-wt-id");
+      const item = E.getEntryById(id);
+      if (!item) return;
+      const confirmed = await openWaterConfirmDialog({
+        title: "Delete this drink?",
+        message: `${item.drinkType} · ${E.formatVolume(item.amountMl)} at ${item.time}`,
+        confirmLabel: "Delete",
+        confirmClass: "btn--danger",
+      });
+      if (confirmed) {
+        E.deleteEntry(item.id);
+      }
+      return;
+    }
+    const editBtn = e.target.closest('[data-wt-action="edit"]');
+    if (editBtn) {
+      const id = editBtn.getAttribute("data-wt-id");
+      if (id) openEditDialog(id);
+    }
+  }
+
+  document.getElementById("waterTodayList")?.addEventListener("click", handleDrinkListClick);
+  document.getElementById("waterCalDayDetail")?.addEventListener("click", handleDrinkListClick);
+
+  // Cup Picker Dialog handlers
+  document.getElementById("btnWaterCupClose")?.addEventListener("click", () => {
+    document.getElementById("waterCupDialog")?.close();
+  });
+  document.getElementById("btnToggleCustomCupForm")?.addEventListener("click", () => {
+    const form = document.getElementById("waterCustomCupForm");
+    const btn = document.getElementById("btnToggleCustomCupForm");
+    if (!form || !btn) return;
+    form.hidden = !form.hidden;
+    btn.setAttribute("aria-expanded", form.hidden ? "false" : "true");
+    if (!form.hidden) document.getElementById("waterCustomCupName")?.focus();
+  });
+
+  document.getElementById("waterCupList")?.addEventListener("click", async (e) => {
+    const saveBtn = e.target.closest("[data-cup-save]");
+    if (saveBtn) {
+      const cid = saveBtn.getAttribute("data-cup-save");
+      const inp = document.querySelector(`[data-cup-input="${cid}"]`);
+      const rawVal = Number(inp?.value);
+      const prefs = E.getPrefs();
+      const mlVal = prefs.unit === "floz" ? E.flOzToMl(rawVal) : Math.round(rawVal);
+      if (Number.isFinite(mlVal) && mlVal >= 10 && mlVal <= 2000) {
+        E.updateCupAmount(cid, mlVal);
+        editingCupId = null;
+        renderCupList();
+      }
+      return;
+    }
+
+    const editBtn = e.target.closest("[data-cup-edit]");
+    if (editBtn) {
+      const cid = editBtn.getAttribute("data-cup-edit");
+      editingCupId = editingCupId === cid ? null : cid;
+      renderCupList();
+      return;
+    }
+
+    const delBtn = e.target.closest("[data-cup-del]");
+    if (delBtn) {
+      const cid = delBtn.getAttribute("data-cup-del");
+      E.deleteCustomCup(cid);
+      renderCupList();
+      return;
+    }
+
+    const selBtn = e.target.closest("[data-cup-select]");
+    if (selBtn) {
+      const cid = selBtn.getAttribute("data-cup-select");
+      E.selectCup(cid);
+      document.getElementById("waterCupDialog")?.close();
     }
   });
 
-  const btnToggleAutoTrack = document.getElementById("btnToggleAutoTrack");
-  btnToggleAutoTrack?.addEventListener("click", async () => {
-    isAutoTracking = !isAutoTracking;
-    if (isAutoTracking) {
-      btnToggleAutoTrack.textContent = "⏸️ Pause Auto-Tracking";
-      btnToggleAutoTrack.classList.replace("btn--primary", "btn--secondary");
-      window.addEventListener("devicemotion", handleMotion);
-      
-      if (window.Capacitor && Capacitor.Plugins.StepBackground) {
-        try {
-          await Capacitor.Plugins.StepBackground.startTracker();
-        } catch (e) {
-          console.error("Failed to start native background tracker", e);
+  document.getElementById("waterCustomCupForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = document.getElementById("waterCustomCupName")?.value.trim();
+    const drinkType = document.getElementById("waterCustomCupType")?.value || "Water";
+    const rawAmt = Number(document.getElementById("waterCustomCupAmt")?.value);
+    const prefs = E.getPrefs();
+    const amountMl = prefs.unit === "floz" ? E.flOzToMl(rawAmt) : Math.round(rawAmt);
+    if (!name || !Number.isFinite(amountMl) || amountMl < 10 || amountMl > 2000) return;
+
+    E.addCustomCup({ name, drinkType, amountMl });
+    e.target.reset();
+    document.getElementById("waterCupDialog")?.close();
+  });
+
+  // Daily Goal Calculator Dialog handlers
+  document.getElementById("btnWaterGoalClose")?.addEventListener("click", () => {
+    if (!E.getPrefs().goalConfigured) {
+      E.updatePrefs({ goalConfigured: true });
+    }
+    document.getElementById("waterGoalDialog")?.close();
+  });
+  document.getElementById("waterGoalDialog")?.addEventListener("close", () => {
+    if (!E.getPrefs().goalConfigured) {
+      E.updatePrefs({ goalConfigured: true });
+    }
+  });
+  ["waterGoalGender", "waterGoalWeight", "waterGoalExercise", "waterGoalClimate"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", updateGoalCalcPreview);
+    document.getElementById(id)?.addEventListener("change", updateGoalCalcPreview);
+  });
+
+  document.getElementById("waterGoalCalcForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const gender = document.getElementById("waterGoalGender")?.value || "other";
+    const weightKg = Number(document.getElementById("waterGoalWeight")?.value);
+    const exercise = document.getElementById("waterGoalExercise")?.value || "light";
+    const climate = document.getElementById("waterGoalClimate")?.value || "normal";
+    if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 250) return;
+
+    const goalMl = E.calculateDailyGoal({ weightKg, exercise, climate });
+    E.updatePrefs({ gender, weightKg, exercise, climate, goalMl, goalConfigured: true });
+    document.getElementById("waterGoalDialog")?.close();
+  });
+
+  document.getElementById("waterManualGoalForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const raw = Number(document.getElementById("waterManualGoalInput")?.value);
+    const prefs = E.getPrefs();
+    const mlVal = prefs.unit === "floz" ? E.flOzToMl(raw) : Math.round(raw);
+    if (!Number.isFinite(mlVal) || mlVal <= 0) return;
+    E.updatePrefs({ goalMl: E.clampGoalMl(mlVal), goalConfigured: true });
+    document.getElementById("waterGoalDialog")?.close();
+  });
+
+  // Edit Drink Entry Dialog handlers
+  document.getElementById("btnWaterEditClose")?.addEventListener("click", () => {
+    document.getElementById("waterEditDialog")?.close();
+  });
+  document.getElementById("btnWaterEditCancel")?.addEventListener("click", () => {
+    document.getElementById("waterEditDialog")?.close();
+  });
+  document.getElementById("waterEditForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const id = document.getElementById("waterEditId")?.value;
+    const dateKey = document.getElementById("waterEditDate")?.value;
+    const rawAmt = Number(document.getElementById("waterEditAmount")?.value);
+    const time = document.getElementById("waterEditTime")?.value;
+    const drinkType = document.getElementById("waterEditDrinkType")?.value;
+    const prefs = E.getPrefs();
+    const amountMl = prefs.unit === "floz" ? E.flOzToMl(rawAmt) : Math.round(rawAmt);
+    if (!id || !Number.isFinite(amountMl) || amountMl <= 0) return;
+
+    E.updateEntry(id, { amountMl, time, dateKey, drinkType });
+    document.getElementById("waterEditDialog")?.close();
+  });
+
+  // Water Preferences Dialog handlers
+  document.getElementById("btnWaterPrefsClose")?.addEventListener("click", () => {
+    document.getElementById("waterPrefsDialog")?.close();
+  });
+
+  document.getElementById("waterUnitToggle")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-wt-unit]");
+    if (!btn) return;
+    const unit = btn.getAttribute("data-wt-unit");
+    if (unit === "ml" || unit === "floz") {
+      E.updatePrefs({ unit });
+      syncPrefsDialogUI();
+    }
+  });
+
+  document.getElementById("btnWaterPrefSaveGoal")?.addEventListener("click", () => {
+    const raw = Number(document.getElementById("waterPrefGoalInput")?.value);
+    const prefs = E.getPrefs();
+    const mlVal = prefs.unit === "floz" ? E.flOzToMl(raw) : Math.round(raw);
+    if (!Number.isFinite(mlVal) || mlVal <= 0) return;
+    E.updatePrefs({ goalMl: E.clampGoalMl(mlVal), goalConfigured: true });
+    syncPrefsDialogUI();
+  });
+
+  document.getElementById("btnWaterPrefRecalc")?.addEventListener("click", () => {
+    document.getElementById("waterPrefsDialog")?.close();
+    openGoalDialog();
+  });
+
+  document.getElementById("waterPrefReminders")?.addEventListener("change", async (e) => {
+    const enabled = Boolean(e.target.checked);
+    if (enabled && typeof Notification !== "undefined" && Notification.permission === "default") {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // gracefully fall back to in-app banners
+      }
+    }
+    E.updatePrefs({ remindersEnabled: enabled });
+    updatePermStatusText();
+    checkReminderAndRollover();
+  });
+
+  document.getElementById("waterPrefInterval")?.addEventListener("change", (e) => {
+    E.updatePrefs({ intervalMin: Number(e.target.value) || 60 });
+    checkReminderAndRollover();
+  });
+  document.getElementById("waterPrefStartTime")?.addEventListener("change", (e) => {
+    if (E.parseTimeHHMM(e.target.value)) {
+      E.updatePrefs({ startTime: e.target.value });
+      if (E.getPrefs().remindersEnabled) E.scheduleNextReminder(Date.now());
+      checkReminderAndRollover();
+    }
+  });
+  document.getElementById("waterPrefEndTime")?.addEventListener("change", (e) => {
+    if (E.parseTimeHHMM(e.target.value)) {
+      E.updatePrefs({ endTime: e.target.value });
+      if (E.getPrefs().remindersEnabled) E.scheduleNextReminder(Date.now());
+      checkReminderAndRollover();
+    }
+  });
+  document.getElementById("waterPrefMuteNight")?.addEventListener("change", (e) => {
+    E.updatePrefs({ muteNight: Boolean(e.target.checked) });
+    syncPrefsDialogUI();
+    checkReminderAndRollover();
+  });
+  document.getElementById("waterPrefQuietStart")?.addEventListener("change", (e) => {
+    if (E.parseTimeHHMM(e.target.value)) {
+      E.updatePrefs({ quietStart: e.target.value });
+      checkReminderAndRollover();
+    }
+  });
+  document.getElementById("waterPrefQuietEnd")?.addEventListener("change", (e) => {
+    if (E.parseTimeHHMM(e.target.value)) {
+      E.updatePrefs({ quietEnd: e.target.value });
+      checkReminderAndRollover();
+    }
+  });
+  document.getElementById("waterPrefSmartSkip")?.addEventListener("change", (e) => {
+    E.updatePrefs({ smartSkip: Boolean(e.target.checked) });
+  });
+  document.getElementById("waterPrefSound")?.addEventListener("change", (e) => {
+    E.updatePrefs({ soundOn: Boolean(e.target.checked) });
+  });
+  document.getElementById("waterPrefVibration")?.addEventListener("change", (e) => {
+    E.updatePrefs({ vibrationOn: Boolean(e.target.checked) });
+  });
+
+  // History Period Toggle & Nav
+  document.getElementById("waterHistoryToggle")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-wt-period]");
+    if (!btn) return;
+    const period = btn.getAttribute("data-wt-period");
+    if (period && period !== histPeriod) {
+      histPeriod = period;
+      histAnchorKey = E.getLocalDateKey(new Date());
+      renderHistory();
+    }
+  });
+
+  document.getElementById("btnWaterHistPrev")?.addEventListener("click", () => {
+    if (histPeriod === "day") histAnchorKey = E.shiftDateKey(histAnchorKey, -1);
+    else if (histPeriod === "week") histAnchorKey = E.shiftDateKey(histAnchorKey, -7);
+    else {
+      const dt = E.parseDateKey(histAnchorKey) || new Date();
+      histAnchorKey = E.getLocalDateKey(new Date(dt.getFullYear(), dt.getMonth() - 1, 15));
+    }
+    renderHistory();
+  });
+
+  document.getElementById("btnWaterHistNext")?.addEventListener("click", () => {
+    const todayKey = E.getLocalDateKey(new Date());
+    if (histPeriod === "day") {
+      const next = E.shiftDateKey(histAnchorKey, 1);
+      histAnchorKey = next > todayKey ? todayKey : next;
+    } else if (histPeriod === "week") {
+      const next = E.shiftDateKey(histAnchorKey, 7);
+      histAnchorKey = next > todayKey ? todayKey : next;
+    } else {
+      const dt = E.parseDateKey(histAnchorKey) || new Date();
+      const nextDt = new Date(dt.getFullYear(), dt.getMonth() + 1, 15);
+      const tDt = E.parseDateKey(todayKey);
+      if (
+        nextDt.getFullYear() > tDt.getFullYear() ||
+        (nextDt.getFullYear() === tDt.getFullYear() && nextDt.getMonth() > tDt.getMonth())
+      ) {
+        histAnchorKey = todayKey;
+      } else {
+        histAnchorKey = E.getLocalDateKey(nextDt);
+      }
+    }
+    renderHistory();
+  });
+
+  // History Calendar Prev / Next / Day Tap
+  document.getElementById("btnWaterCalPrev")?.addEventListener("click", () => {
+    calMonth -= 1;
+    if (calMonth < 0) {
+      calMonth = 11;
+      calYear -= 1;
+    }
+    selectedCalDateKey = null;
+    renderCalendar(E.getPrefs().unit);
+  });
+
+  document.getElementById("btnWaterCalNext")?.addEventListener("click", () => {
+    calMonth += 1;
+    if (calMonth > 11) {
+      calMonth = 0;
+      calYear += 1;
+    }
+    selectedCalDateKey = null;
+    renderCalendar(E.getPrefs().unit);
+  });
+
+  document.getElementById("waterCalGrid")?.addEventListener("click", (e) => {
+    const cell = e.target.closest("[data-wt-cal-date]");
+    if (!cell) return;
+    const dk = cell.getAttribute("data-wt-cal-date");
+    if (!dk) return;
+    selectedCalDateKey = selectedCalDateKey === dk ? null : dk;
+    renderCalendar(E.getPrefs().unit);
+  });
+
+  // Insights: Water Facts tap -> open Fact Bottom Sheet
+  document.getElementById("waterFactsGrid")?.addEventListener("click", (e) => {
+    const card = e.target.closest("[data-wt-fact]");
+    if (!card) return;
+    const fid = card.getAttribute("data-wt-fact");
+    const fact = E.WATER_FACTS.find((f) => f.id === fid);
+    if (!fact) return;
+    const tagEl = document.getElementById("waterFactDialogTag");
+    const titleEl = document.getElementById("waterFactDialogTitle");
+    const bodyEl = document.getElementById("waterFactDialogBody");
+    if (tagEl) tagEl.textContent = fact.tag;
+    if (titleEl) titleEl.textContent = fact.title;
+    if (bodyEl) bodyEl.textContent = fact.body;
+    const dialog = document.getElementById("waterFactDialog");
+    if (dialog && typeof dialog.showModal === "function") dialog.showModal();
+  });
+  document.getElementById("btnWaterFactClose")?.addEventListener("click", () => {
+    document.getElementById("waterFactDialog")?.close();
+  });
+
+  // Danger Zone Reset (clears ONLY water_ keys)
+  document.getElementById("btnResetWaterData")?.addEventListener("click", async () => {
+    const confirmed = await openWaterConfirmDialog({
+      title: "Reset all water data?",
+      message:
+        "This permanently deletes all saved water entries, custom cups, and water preferences. Other trackers will not be affected.",
+      confirmLabel: "Reset Water Data",
+      confirmClass: "btn--danger",
+    });
+    if (confirmed) {
+      selectedCalDateKey = null;
+      lastAddedEntryId = null;
+      hideUndoToast();
+      stopReminderTimer();
+      E.resetAllWaterData();
+    }
+  });
+
+  // Observe module / view / visibility changes to cleanly manage timers
+  const waterDashEl = document.getElementById("view-water-dashboard");
+  if (waterDashEl && typeof MutationObserver !== "undefined") {
+    const dashObs = new MutationObserver(() => syncTimersAndFirstOpen());
+    dashObs.observe(waterDashEl, { attributes: true, attributeFilter: ["class", "style"] });
+  }
+  if (document.body && typeof MutationObserver !== "undefined") {
+    const modObs = new MutationObserver(() => syncTimersAndFirstOpen());
+    modObs.observe(document.body, { attributes: true, attributeFilter: ["data-active-module"] });
+  }
+  document.addEventListener("visibilitychange", syncTimersAndFirstOpen);
+  window.addEventListener("pagehide", () => {
+    stopReminderTimer();
+    clearUndoTimer();
+  });
+
+  return function renderWaterEntryPoint() {
+    renderAll();
+    syncTimersAndFirstOpen();
+  };
+})();
+
+// --- STEP TRACKER ---
+const renderSteps = (() => {
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 95; // ~596.9
+
+  let histPeriod = "week"; // "day" | "week" | "month" | "year"
+  let histAnchorKey = null;
+  let histMetric = "steps"; // "steps" | "calories" | "distance"
+  let calYear = new Date().getFullYear();
+  let calMonth = new Date().getMonth();
+  let activeStatsTab = "insights"; // "insights" | "awards" | "weight"
+  let activeDayDetailKey = null;
+  let pendingSmartGoal = null;
+  let activeGoalSheetContext = null; // optional { heightCm, weightKg, onSaved } when opened from Smart Goal Analyzer
+  let dashGoalPicker = null;
+  let prefsGoalPicker = null;
+  let reminderIntervalId = null;
+  let editingManualEntryId = null;
+  let selectedHourlyBar = null;
+  let lastRenderedTodayKey = null;
+  let celebrationVisibleDate = null;
+  let celebrationHideTimer = null;
+
+  /**
+   * Reusable Daily Step Goal Picker (1,000 – 100,000).
+   * Used in Dash goal bottom sheet, Step Preferences, and Smart Goal Analyzer ("Use this goal").
+   */
+  function mountStepGoalPicker(hostEl, options) {
+    const E = window.StepEngine;
+    if (!hostEl || !E) return null;
+
+    const opts = options || {};
+    const prefix = opts.idPrefix || "stGoal";
+    const minG = E.MIN_GOAL;
+    const maxG = E.MAX_GOAL;
+    const stepG = E.GOAL_SLIDER_STEP || 500;
+    const presets = Array.isArray(E.GOAL_PRESETS)
+      ? E.GOAL_PRESETS
+      : [5000, 8000, 10000, 15000, 20000, 30000, 50000, 100000];
+
+    const inputId = `${prefix}Input`;
+    const sliderId = `${prefix}Slider`;
+    const errId = `${prefix}Error`;
+
+    const fmtNum = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");
+
+    hostEl.innerHTML = `
+      <div class="st-goal-picker">
+        <div class="st-goal-picker__input-row">
+          <div class="st-goal-picker__label-row">
+            <label for="${escapeHtml(inputId)}" class="st-goal-picker__label">Daily Step Goal</label>
+            <span class="st-goal-picker__range-hint">${fmtNum(minG)} – ${fmtNum(maxG)}</span>
+          </div>
+          <input
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            id="${escapeHtml(inputId)}"
+            class="input st-goal-picker__input"
+            placeholder="${fmtNum(E.DEFAULT_GOAL)}"
+            aria-describedby="${escapeHtml(errId)}"
+            ${opts.autofocus ? "autofocus" : ""}
+          />
+          <p class="st-form-error" id="${escapeHtml(errId)}" role="alert" hidden></p>
+        </div>
+
+        <div class="st-goal-slider-wrap">
+          <div class="st-goal-slider-bubble" data-gp-bubble aria-hidden="true">${fmtNum(E.DEFAULT_GOAL)}</div>
+          <input
+            type="range"
+            id="${escapeHtml(sliderId)}"
+            class="st-goal-slider"
+            min="${minG}"
+            max="${maxG}"
+            step="${stepG}"
+            value="${E.DEFAULT_GOAL}"
+            aria-label="Daily step goal slider"
+            aria-valuetext="${fmtNum(E.DEFAULT_GOAL)} steps"
+          />
+          <div class="st-goal-slider-bounds" aria-hidden="true">
+            <span>${fmtNum(minG)}</span>
+            <span>${fmtNum(maxG)}</span>
+          </div>
+        </div>
+
+        <div class="st-goal-chips-grid" role="group" aria-label="Quick goal presets">
+          ${presets
+            .map(
+              (g) =>
+                `<button type="button" class="st-goal-chip" data-gp-chip="${g}">${fmtNum(g)}</button>`
+            )
+            .join("")}
+        </div>
+
+        <div class="st-goal-preview" data-gp-preview aria-live="polite"></div>
+        <p class="st-goal-streak-note" data-gp-streak-note hidden>Streak is calculated using your goal for each day.</p>
+      </div>
+    `;
+
+    const inputEl = hostEl.querySelector(`#${inputId}`);
+    const sliderEl = hostEl.querySelector(`#${sliderId}`);
+    const bubbleEl = hostEl.querySelector("[data-gp-bubble]");
+    const errEl = hostEl.querySelector(`#${errId}`);
+    const previewEl = hostEl.querySelector("[data-gp-preview]");
+    const streakNoteEl = hostEl.querySelector("[data-gp-streak-note]");
+    const chipBtns = Array.from(hostEl.querySelectorAll("[data-gp-chip]"));
+
+    let currentValid = true;
+    let currentValue = E.DEFAULT_GOAL;
+
+    const getCtx = () => {
+      if (typeof opts.getContext === "function") return opts.getContext();
+      const p = E.getProfile();
+      const prefs = E.getPrefs();
+      return { heightCm: p.heightCm, weightKg: p.weightKg, unit: prefs.unit };
+    };
+
+    const syncSliderVisuals = (valForTrack, bubbleLabel) => {
+      const clamped = Math.max(minG, Math.min(maxG, valForTrack));
+      const pct = ((clamped - minG) / (maxG - minG)) * 100;
+      sliderEl.style.setProperty("--attr-min", String(minG));
+      sliderEl.style.setProperty("--attr-max", String(maxG));
+      sliderEl.style.setProperty("--control-value", String(clamped));
+      sliderEl.setAttribute("aria-valuetext", `${fmtNum(clamped)} steps`);
+      if (bubbleEl) {
+        bubbleEl.style.setProperty("--thumb-pct", `${pct.toFixed(2)}%`);
+        bubbleEl.textContent = bubbleLabel;
+      }
+    };
+
+    const syncChips = (val) => {
+      chipBtns.forEach((btn) => {
+        const g = parseInt(btn.getAttribute("data-gp-chip"), 10);
+        btn.classList.toggle("is-selected", currentValid && g === val);
+      });
+    };
+
+    const refreshPreviewAndNotes = () => {
+      if (currentValid && currentValue != null) {
+        const ctx = getCtx();
+        const summary = E.getGoalPreviewSummary(currentValue, ctx.heightCm, ctx.weightKg, ctx.unit);
+        if (previewEl) {
+          previewEl.textContent = summary;
+          previewEl.hidden = !summary;
         }
+        if (streakNoteEl) {
+          streakNoteEl.hidden = !E.wouldGoalChangeAffectStreak(currentValue);
+        }
+      } else {
+        if (previewEl) {
+          previewEl.textContent = "";
+          previewEl.hidden = true;
+        }
+        if (streakNoteEl) {
+          streakNoteEl.hidden = true;
+        }
+      }
+    };
+
+    const applyParsedState = (parsed, syncSlider) => {
+      currentValid = parsed.valid;
+      currentValue = parsed.valid ? parsed.value : null;
+
+      if (inputEl) {
+        inputEl.setAttribute("aria-invalid", parsed.valid ? "false" : "true");
+      }
+      if (errEl) {
+        errEl.textContent = parsed.valid ? "" : parsed.error;
+        errEl.hidden = parsed.valid;
+      }
+
+      if (parsed.valid) {
+        if (syncSlider && sliderEl) {
+          const snapped = Math.max(minG, Math.min(maxG, Math.round(parsed.value / stepG) * stepG));
+          sliderEl.value = String(snapped);
+        }
+        syncSliderVisuals(parsed.value, fmtNum(parsed.value));
+      } else if (parsed.value != null && Number.isFinite(parsed.value)) {
+        const clamped = Math.max(minG, Math.min(maxG, parsed.value));
+        if (syncSlider && sliderEl) {
+          sliderEl.value = String(Math.round(clamped / stepG) * stepG);
+        }
+        syncSliderVisuals(clamped, "—");
+      } else {
+        syncSliderVisuals(Number(sliderEl?.value) || E.DEFAULT_GOAL, "—");
+      }
+
+      syncChips(currentValue);
+      refreshPreviewAndNotes();
+
+      if (typeof opts.onValidityChange === "function") {
+        opts.onValidityChange(currentValid, currentValue);
+      }
+    };
+
+    const setValue = (val) => {
+      const clean = E.clampGoal(val);
+      if (inputEl) inputEl.value = String(clean);
+      applyParsedState({ valid: true, value: clean, cleaned: String(clean), error: "" }, true);
+    };
+
+    inputEl?.addEventListener("input", () => {
+      const raw = inputEl.value;
+      // Strip commas and decimal part if user pastes/types formatted numbers
+      const noCommas = raw.replace(/,/g, "");
+      if (noCommas !== raw) {
+        inputEl.value = noCommas;
+      }
+      const parsed = E.parseGoalInput(inputEl.value);
+      applyParsedState(parsed, true);
+    });
+
+    inputEl?.addEventListener("blur", () => {
+      const parsed = E.parseGoalInput(inputEl.value);
+      if (parsed.valid) {
+        inputEl.value = String(parsed.value);
+      }
+    });
+
+    sliderEl?.addEventListener("input", () => {
+      const val = E.clampGoal(Number(sliderEl.value));
+      if (inputEl) inputEl.value = String(val);
+      applyParsedState({ valid: true, value: val, cleaned: String(val), error: "" }, false);
+    });
+
+    chipBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const g = parseInt(btn.getAttribute("data-gp-chip"), 10);
+        if (Number.isFinite(g)) {
+          setValue(g);
+        }
+      });
+    });
+
+    setValue(E.getProfile().goal);
+
+    return {
+      setValue,
+      refreshPreview: refreshPreviewAndNotes,
+      getValue: () => (currentValid ? currentValue : null),
+      isValid: () => currentValid,
+      focusInput: () => {
+        if (inputEl) inputEl.focus();
+      },
+    };
+  }
+
+  function formatActiveDuration(mins) {
+    const m = Math.max(0, Math.round(Number(mins) || 0));
+    if (m < 60) return `${m} min`;
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+  }
+
+  function showFormError(id, msg) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = String(msg || "");
+    el.hidden = !msg;
+  }
+
+  function clearFormError(id) {
+    showFormError(id, "");
+  }
+
+  function parseStrictPositiveInt(raw, minVal, maxVal) {
+    const s = String(raw == null ? "" : raw).trim();
+    if (!/^\d+$/.test(s)) return null;
+    const n = Number(s);
+    if (!Number.isSafeInteger(n) || n < minVal || n > maxVal) return null;
+    return n;
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function setText(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  }
+
+  // Modern Web Guidance light-dismiss fallback when <dialog closedby> is missing
+  function installDialogLightDismissFallback() {
+    if (typeof HTMLDialogElement === "undefined" || "closedBy" in HTMLDialogElement.prototype) {
+      return;
+    }
+    const isOutside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    document.querySelectorAll('dialog.st-dialog[closedby="any"]').forEach((dialog) => {
+      let downOutside = false;
+      dialog.addEventListener("pointerdown", (e) => {
+        downOutside = isOutside(e, dialog);
+      });
+      dialog.addEventListener("pointerup", (e) => {
+        if (downOutside && isOutside(e, dialog)) dialog.close();
+      });
+    });
+  }
+
+  function openDialog(id) {
+    const dlg = document.getElementById(id);
+    if (dlg && typeof dlg.showModal === "function" && !dlg.open) {
+      dlg.showModal();
+    }
+  }
+
+  function closeDialog(id) {
+    const dlg = document.getElementById(id);
+    if (dlg && dlg.open) {
+      dlg.close();
+    }
+  }
+
+  function openStepConfirmDialog({ title, message, confirmLabel }) {
+    return new Promise((resolve) => {
+      const dlg = document.getElementById("stepConfirmDialog");
+      if (!dlg || typeof dlg.showModal !== "function") {
+        resolve(confirm(message));
+        return;
+      }
+      setText("stepConfirmTitle", title || "Confirm Action");
+      setText("stepConfirmMessage", message || "Are you sure?");
+      const okBtn = document.getElementById("btnStepConfirmOk");
+      if (okBtn) okBtn.textContent = confirmLabel || "Confirm";
+
+      dlg.returnValue = "";
+      const onClose = () => {
+        const val = dlg.returnValue;
+        dlg.returnValue = "";
+        resolve(val === "confirm");
+      };
+      dlg.addEventListener("close", onClose, { once: true });
+      dlg.showModal();
+    });
+  }
+
+  // --- Original Inline SVG Badges for Awards (MeShine theme) ---
+  function renderBadgeSvg(label, unlocked, isCombo) {
+    const primary = isCombo ? "#10b981" : "#e11d48";
+    const accent = isCombo ? "#34d399" : "#fb7185";
+    const stroke = unlocked ? accent : "#475569";
+    const fill = unlocked ? primary : "#1e293b";
+    return `
+      <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
+        <polygon points="32,4 56,16 56,42 32,60 8,42 8,16" fill="${fill}" fill-opacity="0.22" stroke="${stroke}" stroke-width="2.5"/>
+        <circle cx="32" cy="31" r="18" fill="${fill}" fill-opacity="${unlocked ? "0.9" : "0.35"}"/>
+        <text x="32" y="36" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="800" font-family="Plus Jakarta Sans, sans-serif">${escapeHtml(label)}</text>
+      </svg>
+    `;
+  }
+
+  // --- 1. Render Dash (Today) ---
+  function renderDash(snap) {
+    const E = window.StepEngine;
+    if (!E || !snap || !snap.today) return;
+    const t = snap.today;
+    const bmi = snap.bmi;
+
+    // Handle midnight rollover cleanly
+    if (lastRenderedTodayKey && lastRenderedTodayKey !== snap.todayKey) {
+      selectedHourlyBar = null;
+      celebrationVisibleDate = null;
+      if (celebrationHideTimer) {
+        clearTimeout(celebrationHideTimer);
+        celebrationHideTimer = null;
+      }
+    }
+    lastRenderedTodayKey = snap.todayKey;
+
+    // 1. Header
+    setText("stepTodayDateLabel", t.humanDate);
+    setText("stepStreakText", `${snap.streaks.currentStreak}d`);
+    const streakBadge = document.getElementById("stepStreakBadge");
+    if (streakBadge) {
+      streakBadge.setAttribute(
+        "aria-label",
+        `${snap.streaks.currentStreak} day goal streak`
+      );
+    }
+
+    // 2. SVG progress ring
+    const arc = document.getElementById("stepHeroRingArc");
+    if (arc) {
+      const offset = RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, t.ringPercentage)) / 100);
+      arc.setAttribute("stroke-dasharray", RING_CIRCUMFERENCE.toFixed(1));
+      arc.setAttribute("stroke-dashoffset", offset.toFixed(1));
+      arc.classList.toggle("st-ring-progress--reached", t.goalReached);
+    }
+
+    setText("stepHeroCount", t.totalSteps.toLocaleString("en-US"));
+    setText("stepHeroGoalLabel", `of ${t.goal.toLocaleString("en-US")} steps`);
+    const pctEl = document.getElementById("stepHeroPercentage");
+    if (pctEl) {
+      pctEl.textContent = `${t.percentage}%`;
+      pctEl.classList.toggle("st-ring-pct--reached", t.goalReached);
+    }
+
+    const manualBadge = document.getElementById("stepManualBadge");
+    if (manualBadge) {
+      if (t.manualSteps > 0) {
+        manualBadge.textContent = `+${t.manualSteps.toLocaleString()} manual`;
+        manualBadge.hidden = false;
+      } else {
+        manualBadge.textContent = "";
+        manualBadge.hidden = true;
+      }
+    }
+
+    // 8. Goal Reached celebration — once per day; counting continues
+    const celeb = document.getElementById("stepGoalCelebration");
+    if (celeb) {
+      if (t.celebrationPending) {
+        E.markGoalCelebratedToday(snap.todayKey);
+        celebrationVisibleDate = snap.todayKey;
+        if (celebrationHideTimer) clearTimeout(celebrationHideTimer);
+        celebrationHideTimer = setTimeout(() => {
+          celebrationVisibleDate = null;
+          const el = document.getElementById("stepGoalCelebration");
+          if (el) el.hidden = true;
+        }, 12000);
+      }
+      const showCeleb = celebrationVisibleDate === snap.todayKey && t.goalReached;
+      celeb.hidden = !showCeleb;
+      if (showCeleb) {
+        setText(
+          "stepGoalCelebrateMsg",
+          `You reached ${t.totalSteps.toLocaleString()} steps (${t.percentage}%) — counting continues!`
+        );
+      }
+    }
+
+    const nudge = document.getElementById("stepAlmostNudge");
+    if (nudge) {
+      nudge.hidden = !t.almostReached;
+      if (t.almostReached) {
+        setText(
+          "stepAlmostNudgeMsg",
+          `Only ${t.remainingSteps.toLocaleString()} steps left to reach your ${t.goal.toLocaleString()} daily goal!`
+        );
+      }
+    }
+
+    const rem = document.getElementById("stepReminderBanner");
+    if (rem) {
+      rem.hidden = !t.reminderActive;
+      if (t.reminderActive) {
+        setText(
+          "stepReminderMsg",
+          `${t.remainingSteps.toLocaleString()} steps left to hit today's goal.`
+        );
+      }
+    }
+
+    // 3. Auto-Tracking button (state ALWAYS comes from native getStatus via StepSource)
+    const toggleBtn = document.getElementById("btnToggleAutoTrack");
+    if (toggleBtn) {
+      const iconSvg = t.counterEnabled
+        ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`
+        : `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+      toggleBtn.innerHTML = `${iconSvg}<span>${t.counterEnabled ? "Pause Auto-Tracking" : "Start Auto-Tracking"}</span>`;
+      toggleBtn.classList.toggle("st-track-btn--pause", t.counterEnabled);
+      toggleBtn.classList.toggle("st-track-btn--start", !t.counterEnabled);
+    }
+    const dot = document.getElementById("stepStatusDot");
+    if (dot) dot.classList.toggle("st-status-dot--live", t.counterEnabled);
+    setText("stepStatusText", t.counterEnabled ? "Counting in background" : "Paused");
+
+    // 4. Stat cards (2x2 real formulas only — no fake "Speed: Active")
+    setText("stepActiveTimeTotal", formatActiveDuration(t.activeMinutes));
+    setText(
+      "stepActiveTimeSub",
+      t.activeHourlyBuckets > 0
+        ? `Approx. · ${t.activeHourlyBuckets} active ${t.activeHourlyBuckets === 1 ? "hr" : "hrs"}`
+        : "Approx."
+    );
+    setText("stepCalorieTotal", `${t.calories.toLocaleString()} kcal`);
+    setText("stepDistanceTotal", t.distanceDisplay);
+    setText("stepStrideSub", `Stride ${Math.round(t.strideCm)} cm`);
+    setText("stepRateTotal", t.stepsPerHourDisplay);
+    setText("stepRateSub", t.stepsPerHourSub);
+
+    // 5. Today's Activity (24-hour bar chart from native hourly buckets)
+    const act = t.activity;
+    setText("stepCurrentHourBadge", `Now · ${E.formatHourShort(act.currentHour)}`);
+    const emptyHourlyEl = document.getElementById("stepHourlyEmpty");
+    const wrapHourlyEl = document.getElementById("stepHourlyWrap");
+    if (!act.hasData) {
+      setText("stepMostActiveHour", "Most active hour: —");
+      if (emptyHourlyEl) emptyHourlyEl.hidden = false;
+      if (wrapHourlyEl) wrapHourlyEl.hidden = true;
+    } else {
+      setText(
+        "stepMostActiveHour",
+        act.peakHour >= 0
+          ? `Most active hour: ${act.peakRangeLabel} (${act.peakSteps.toLocaleString()} steps)`
+          : "Most active hour: —"
+      );
+      if (emptyHourlyEl) emptyHourlyEl.hidden = true;
+      if (wrapHourlyEl) wrapHourlyEl.hidden = false;
+
+      const chartEl = document.getElementById("stepHourlyChart");
+      if (chartEl) {
+        const maxH = Math.max(act.maxSteps, 1);
+        let barsHtml = "";
+        for (let i = 0; i < act.bars.length; i++) {
+          const b = act.bars[i];
+          const pctH = b.totalSteps > 0 ? Math.max(8, Math.min(100, Math.round((b.totalSteps / maxH) * 100))) : 4;
+          const colCls = ["st-hourly-col"];
+          if (b.isCurrentHour) colCls.push("st-hourly-col--now");
+          if (selectedHourlyBar === b.hour) colCls.push("st-hourly-col--selected");
+
+          const barCls = ["st-hourly-bar"];
+          if (b.totalSteps > 0) {
+            if (b.hour === act.peakHour) barCls.push("st-hourly-bar--peak");
+            else if (b.nativeSteps > 0) barCls.push("st-hourly-bar--active");
+            else barCls.push("st-hourly-bar--manual");
+          }
+
+          barsHtml += `
+            <button
+              type="button"
+              class="${colCls.join(" ")}"
+              data-step-hour="${b.hour}"
+              aria-label="${escapeHtml(b.rangeLabel)}: ${b.totalSteps.toLocaleString()} steps"
+            >
+              <span class="${barCls.join(" ")}" style="height:${pctH}%"></span>
+            </button>
+          `;
+        }
+        chartEl.innerHTML = barsHtml;
+      }
+
+      const inspectHr = selectedHourlyBar !== null ? selectedHourlyBar : act.currentHour;
+      const barInfo = act.bars[inspectHr] || act.bars[act.currentHour];
+      if (barInfo) {
+        const parts = [`${barInfo.rangeLabel} · ${barInfo.totalSteps.toLocaleString()} steps`];
+        if (barInfo.manualSteps > 0 && barInfo.nativeSteps > 0) {
+          parts.push(`(${barInfo.nativeSteps.toLocaleString()} sensor + ${barInfo.manualSteps.toLocaleString()} manual)`);
+        } else if (barInfo.manualSteps > 0) {
+          parts.push("(manual)");
+        }
+        if (selectedHourlyBar === null) {
+          parts.push("· Current hour");
+        }
+        setText("stepHourlyReadout", parts.join(" "));
+      }
+    }
+
+    // 6. BMI card
+    setText("stepBmiMeta", `Height ${snap.profile.heightCm} cm · Weight ${snap.profile.weightKg} kg`);
+    setText("stepBmiValue", bmi.bmi > 0 ? bmi.bmi.toFixed(1) : "—");
+    const catEl = document.getElementById("stepBmiCategory");
+    if (catEl) {
+      catEl.textContent = bmi.category;
+      catEl.className = `st-bmi-badge st-bmi-badge--${bmi.key}`;
+    }
+    const marker = document.getElementById("stepBmiMarker");
+    if (marker) marker.style.left = `${bmi.markerPct}%`;
+
+    // 7. Manual Steps card (Today's manual entries with edit & delete)
+    const manualTotalPill = document.getElementById("stepManualCardTotal");
+    if (manualTotalPill) {
+      if (t.manualSteps > 0) {
+        manualTotalPill.textContent = `+${t.manualSteps.toLocaleString()}`;
+        manualTotalPill.hidden = false;
+      } else {
+        manualTotalPill.hidden = true;
+      }
+    }
+    const manualListEl = document.getElementById("stepManualEntriesList");
+    if (manualListEl) {
+      if (!t.manualEntries || t.manualEntries.length === 0) {
+        manualListEl.innerHTML = `<p class="st-manual-empty">No manual entries today.</p>`;
+      } else {
+        manualListEl.innerHTML = t.manualEntries
+          .map(
+            (entry) => `
+            <div class="st-manual-row">
+              <div class="st-manual-row__info">
+                <div class="st-manual-row__top">
+                  <span class="st-manual-row__amount">+${entry.amount.toLocaleString()} steps</span>
+                  <span class="st-manual-tag">Manual</span>
+                </div>
+                <span class="st-manual-row__time">${escapeHtml(E.formatTime12h(entry.time))}</span>
+              </div>
+              <div class="st-manual-row__actions">
+                <button
+                  type="button"
+                  class="st-entry-action-btn"
+                  data-step-edit-manual="${escapeHtml(entry.id)}"
+                  aria-label="Edit manual entry of ${entry.amount.toLocaleString()} steps"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="st-entry-action-btn st-entry-action-btn--danger"
+                  data-step-del-manual="${escapeHtml(entry.id)}"
+                  aria-label="Delete manual entry of ${entry.amount.toLocaleString()} steps"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="3 6 5 6 21 6"/>
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          `
+          )
+          .join("");
+      }
+    }
+
+    // 9. Week Mini-Strip (S M T W T F S)
+    if (snap.weekStrip) {
+      setText("stepWeekGoalsCount", `${snap.weekStrip.goalsHit} / 7 goals`);
+      const stripEl = document.getElementById("stepWeekStripGrid");
+      if (stripEl) {
+        stripEl.innerHTML = snap.weekStrip.days
+          .map((d) => {
+            const cls = ["st-week-day"];
+            if (d.goalReached) cls.push("st-week-day--goal");
+            else if (d.hasActivity) cls.push("st-week-day--partial");
+            if (d.isToday) cls.push("st-week-day--today");
+            const checkSvg = d.goalReached
+              ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`
+              : "";
+            return `
+              <button
+                type="button"
+                role="listitem"
+                class="${cls.join(" ")}"
+                data-step-week-date="${escapeHtml(d.dateKey)}"
+                data-step-week-label="${escapeHtml(d.humanDate)}"
+                data-step-week-steps="${d.steps}"
+                data-step-week-goal="${d.goalReached ? "1" : "0"}"
+                ${d.isFuture ? "disabled" : ""}
+                aria-label="${escapeHtml(d.humanDate)}: ${d.steps.toLocaleString()} steps${d.goalReached ? ", goal reached" : ""}${d.isToday ? ", today" : ""}"
+              >
+                <span class="st-week-day__letter">${escapeHtml(d.letter)}</span>
+                <span class="st-week-day__dot">${checkSvg}</span>
+              </button>
+            `;
+          })
+          .join("");
+      }
+    }
+  }
+
+  // --- 2. Render Cal (History Charts + Calendar) ---
+  function renderHistory(snap) {
+    const E = window.StepEngine;
+    if (!E) return;
+    if (!histAnchorKey) histAnchorKey = snap.todayKey;
+    if (histAnchorKey > snap.todayKey) histAnchorKey = snap.todayKey;
+
+    // Sync active period & metric button states
+    document.querySelectorAll("#stepHistPeriodBar [data-step-period]").forEach((btn) => {
+      const active = btn.getAttribute("data-step-period") === histPeriod;
+      btn.setAttribute("aria-pressed", String(active));
+      btn.classList.toggle("is-active", active);
+    });
+    document.querySelectorAll("#stepHistMetricBar [data-step-metric]").forEach((btn) => {
+      const active = btn.getAttribute("data-step-metric") === histMetric;
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    const series = E.getHistorySeries(histPeriod, histAnchorKey, histMetric);
+    setText("stepHistDateRange", series.rangeLabel);
+    setText("stepHistAvg", series.avgDisplay);
+    setText("stepHistTotal", series.totalDisplay);
+
+    const chart = document.getElementById("stepHistChart");
+    if (!chart) return;
+
+    const goalPct = Math.max(4, Math.min(96, series.goalLinePct));
+    const goalTagLabel =
+      histPeriod === "day"
+        ? "Pace"
+        : histPeriod === "year"
+        ? "Target"
+        : `Goal ${series.formatCompact(series.goalLineValue)}`;
+
+    let html = `
+      <div class="st-chart-goal-line" style="bottom: calc(24px + ${goalPct}% * 0.74);">
+        <span class="st-chart-goal-tag">${escapeHtml(goalTagLabel)}</span>
+      </div>
+    `;
+
+    if (!series.hasData) {
+      html += `<div class="st-chart-empty">- No activity recorded for this period -</div>`;
+    }
+
+    const canTapBar = histPeriod === "week" || histPeriod === "month";
+    for (let i = 0; i < series.bars.length; i++) {
+      const b = series.bars[i];
+      const hPct = b.value > 0 ? Math.max(4, Math.min(100, Math.round((b.value / series.maxScale) * 100))) : 2;
+      const fillClasses = ["st-bar-fill"];
+      if (b.value <= 0) fillClasses.push("st-bar-fill--empty");
+      else if (b.goalReached) fillClasses.push("st-bar-fill--goal");
+      if (b.isToday) fillClasses.push("st-bar-fill--today");
+
+      const isRecord = i === series.recordIdx && b.value > 0;
+      const recordHtml = isRecord
+        ? `<span class="st-bar-record">New record · ${escapeHtml(series.formatCompact(b.value))}</span>`
+        : "";
+      const starHtml = b.goalReached && b.value > 0 ? `<span class="st-bar-star" aria-label="Goal reached">★</span>` : "";
+
+      html += `
+        <div
+          class="st-bar-col"
+          ${canTapBar ? `data-step-bar-date="${escapeHtml(b.dateKey)}"` : ""}
+          title="${escapeHtml(b.fullLabel)}: ${escapeHtml(series.formatFull(b.value))}"
+        >
+          ${recordHtml}
+          ${starHtml}
+          <div class="${fillClasses.join(" ")}" style="height:${hPct}%"></div>
+          <span class="st-bar-label ${b.isToday ? "st-bar-label--today" : ""}">${escapeHtml(b.label)}</span>
+        </div>
+      `;
+    }
+
+    chart.innerHTML = html;
+  }
+
+  function renderCalendar(snap) {
+    const E = window.StepEngine;
+    if (!E) return;
+    const cal = E.getCalendarMonth(calYear, calMonth);
+    setText("stepCalCurrentStreak", `${cal.currentStreak}d`);
+    setText("stepCalBestCombo", `${cal.bestCombo}d`);
+    setText("stepCalMonthYear", cal.title);
+
+    const grid = document.getElementById("stepCalendarGrid");
+    if (!grid) return;
+
+    let html = "";
+    for (let i = 0; i < cal.cells.length; i++) {
+      const c = cal.cells[i];
+      if (c.empty) {
+        html += `<div class="st-cal-cell st-cal-cell--empty" aria-hidden="true"></div>`;
+        continue;
+      }
+      const cls = ["st-cal-cell"];
+      if (c.isFuture) cls.push("st-cal-cell--future");
+      if (c.isToday) cls.push("st-cal-cell--today");
+      if (c.connector !== "none") cls.push(`st-cal-cell--goal-${c.connector}`);
+
+      const dotHtml = c.goalReached
+        ? `<span class="st-cal-cell__dot st-cal-cell__dot--goal"></span>`
+        : c.total > 0
+        ? `<span class="st-cal-cell__dot st-cal-cell__dot--partial"></span>`
+        : "";
+
+      html += `
+        <button
+          type="button"
+          class="${cls.join(" ")}"
+          data-step-cal-date="${escapeHtml(c.dateKey)}"
+          ${c.isFuture ? "disabled" : ""}
+          aria-label="${escapeHtml(c.dateKey)}, ${c.total.toLocaleString()} steps${c.goalReached ? ", goal reached" : ""}"
+        >
+          <span class="st-cal-cell__num">${c.day}</span>
+          ${dotHtml}
+        </button>
+      `;
+    }
+    grid.innerHTML = html;
+  }
+
+  // --- 3. Render Stats (Insights, Awards, Weight) ---
+  function renderInsights(snap) {
+    const E = window.StepEngine;
+    const ins = snap.insights;
+
+    const badge = document.getElementById("stepInsightTrendBadge");
+    if (badge) {
+      const arrow = ins.statusTrend === "up" ? "↑ " : ins.statusTrend === "down" ? "↓ " : "";
+      badge.textContent = `${arrow}${ins.statusLabel}`;
+      badge.className = `st-trend-badge st-trend-badge--${ins.statusTrend}`;
+    }
+
+    const diffSign = ins.diffAvgSteps > 0 ? "+" : "";
+    const diffArrow = ins.diffAvgSteps > 0 ? "↑" : ins.diffAvgSteps < 0 ? "↓" : "→";
+    const diffCls = ins.diffAvgSteps > 0 ? "up" : ins.diffAvgSteps < 0 ? "down" : "neutral";
+    const stepDiffText =
+      ins.prior7.totalSteps > 0
+        ? `${diffArrow} ${diffSign}${ins.diffAvgSteps.toLocaleString()}/day`
+        : `${ins.current7.goalDays}/7 goal days`;
+
+    const distDiff = ins.current7.totalDistKm - ins.prior7.totalDistKm;
+    const calDiff = ins.current7.totalCals - ins.prior7.totalCals;
+    const minDiff = ins.current7.totalMins - ins.prior7.totalMins;
+
+    const compareGrid = document.getElementById("stepInsightCompareGrid");
+    if (compareGrid) {
+      compareGrid.innerHTML = `
+        <div class="st-compare-item">
+          <div class="st-compare-item__label">Avg Steps / Day</div>
+          <div class="st-compare-item__val">${ins.current7.avgSteps.toLocaleString()}</div>
+          <div class="st-compare-item__diff st-compare-item__diff--${diffCls}">${escapeHtml(stepDiffText)}</div>
+        </div>
+        <div class="st-compare-item">
+          <div class="st-compare-item__label">7-Day Distance</div>
+          <div class="st-compare-item__val">${escapeHtml(E.formatDistance(ins.current7.totalDistKm, ins.unit, 1))}</div>
+          <div class="st-compare-item__diff st-compare-item__diff--${distDiff >= 0 ? "up" : "down"}">
+            ${distDiff >= 0 ? "↑ +" : "↓ "}${escapeHtml(E.formatDistance(Math.abs(distDiff), ins.unit, 1))}
+          </div>
+        </div>
+        <div class="st-compare-item">
+          <div class="st-compare-item__label">7-Day Calories</div>
+          <div class="st-compare-item__val">${ins.current7.totalCals.toLocaleString()} kcal</div>
+          <div class="st-compare-item__diff st-compare-item__diff--${calDiff >= 0 ? "up" : "down"}">
+            ${calDiff >= 0 ? "↑ +" : "↓ "}${calDiff.toLocaleString()} kcal
+          </div>
+        </div>
+        <div class="st-compare-item">
+          <div class="st-compare-item__label">Active Time (approx.)</div>
+          <div class="st-compare-item__val">${ins.current7.totalMins} min</div>
+          <div class="st-compare-item__diff st-compare-item__diff--${minDiff >= 0 ? "up" : "down"}">
+            ${minDiff >= 0 ? "↑ +" : "↓ "}${minDiff} min
+          </div>
+        </div>
+      `;
+    }
+
+    const peakLabel = document.getElementById("stepInsightPeakLabel");
+    const todList = document.getElementById("stepInsightTodList");
+    if (ins.hasHourlyData && ins.peakPeriod) {
+      if (peakLabel) {
+        const hrStr =
+          ins.peakHour >= 0
+            ? `${ins.peakHour % 12 || 12} ${ins.peakHour < 12 ? "AM" : "PM"}`
+            : "";
+        peakLabel.textContent = `Peak: ${ins.peakPeriod.label} (${ins.peakPeriod.range})${hrStr ? ` · Top hour ${hrStr}` : ""}`;
+      }
+      if (todList) {
+        todList.innerHTML = ins.buckets
+          .map((b) => {
+            const isPeak = b.id === ins.peakPeriod.id;
+            return `
+              <div class="st-tod-row">
+                <span style="color: var(--st-text); font-weight: 600">${escapeHtml(b.label)}</span>
+                <div class="st-tod-bar-bg">
+                  <div class="st-tod-bar-fill ${isPeak ? "st-tod-bar-fill--peak" : ""}" style="width:${b.pct}%"></div>
+                </div>
+                <span style="text-align:right; color: var(--st-muted); font-variant-numeric: tabular-nums">${b.pct}%</span>
+              </div>
+            `;
+          })
+          .join("");
       }
     } else {
-      btnToggleAutoTrack.textContent = "▶️ Start Auto-Tracking";
-      btnToggleAutoTrack.classList.replace("btn--secondary", "btn--primary");
-      window.removeEventListener("devicemotion", handleMotion);
-      currentSpeedStr = "0.0 km/h";
-      renderSteps();
-      
-      if (window.Capacitor && Capacitor.Plugins.StepBackground) {
-        try {
-          await Capacitor.Plugins.StepBackground.stopTracker();
-        } catch (e) {
-          console.error("Failed to stop native background tracker", e);
-        }
+      if (peakLabel) peakLabel.textContent = "Native hourly buckets";
+      if (todList) {
+        todList.innerHTML = `<p class="st-card__sub" style="margin:0">Walk with Auto-Tracking enabled to see your most active time of day.</p>`;
       }
     }
-  });
 
-  document.getElementById("stepCalPrev")?.addEventListener("click", () => {
-    currentStepDate.setMonth(currentStepDate.getMonth() - 1);
-    renderStepCalendar();
-  });
-  document.getElementById("stepCalNext")?.addEventListener("click", () => {
-    currentStepDate.setMonth(currentStepDate.getMonth() + 1);
-    renderStepCalendar();
-  });
+    setText("stepInsightTip", ins.tip);
+  }
 
-  document.getElementById("btnResetStepData")?.addEventListener("click", () => {
-    if (
-      confirm(
-        "Are you sure you want to delete ALL step data? This cannot be undone.",
-      )
-    ) {
-      const keysToRemove = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith("steps_")) {
-          keysToRemove.push(key);
+  function renderAwards(snap) {
+    const dailyGrid = document.getElementById("stepDailyBadgesGrid");
+    if (dailyGrid) {
+      dailyGrid.innerHTML = snap.awards.dailyBadges
+        .map((b) => {
+          const countPill = b.unlocked ? `<span class="st-badge-count">×${b.count}</span>` : "";
+          const sub = b.unlocked
+            ? `${b.target.toLocaleString()} steps`
+            : `${b.remaining.toLocaleString()} to go`;
+          return `
+            <div class="st-badge-card ${b.unlocked ? "" : "st-badge-card--locked"}">
+              ${countPill}
+              ${renderBadgeSvg(b.label, b.unlocked, false)}
+              <span class="st-badge-title">${escapeHtml(b.title)}</span>
+              <span class="st-badge-sub">${escapeHtml(sub)}</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    const comboGrid = document.getElementById("stepComboBadgesGrid");
+    if (comboGrid) {
+      comboGrid.innerHTML = snap.awards.comboBadges
+        .map((b) => {
+          const sub = b.unlocked ? `Best ${b.best}d` : `${b.best}/${b.target}d`;
+          return `
+            <div class="st-badge-card ${b.unlocked ? "" : "st-badge-card--locked"}">
+              ${renderBadgeSvg(b.label, b.unlocked, true)}
+              <span class="st-badge-title">${escapeHtml(b.title)}</span>
+              <span class="st-badge-sub">${escapeHtml(sub)}</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
+  }
+
+  function renderWeight(snap) {
+    const E = window.StepEngine;
+    const w = snap.weight;
+
+    setText("stepWeightCurrent", `${w.currentKg.toFixed(1)} kg`);
+    const leftBadge = document.getElementById("stepWeightLeftBadge");
+    if (leftBadge) {
+      if (w.goalKg == null) {
+        leftBadge.textContent = "Set a goal weight";
+        leftBadge.className = "st-weight-left";
+      } else if (w.direction === "reached") {
+        leftBadge.textContent = "Goal reached!";
+        leftBadge.className = "st-weight-left st-weight-left--reached";
+      } else {
+        leftBadge.textContent = `${w.leftKg.toFixed(1)} kg left`;
+        leftBadge.className = "st-weight-left";
+      }
+    }
+    setText("stepWeightEncourageMsg", w.message);
+
+    // Pre-fill date & goal weight inputs cleanly without clobbering active typing
+    const dateInput = document.getElementById("stepWeightDateInput");
+    if (dateInput && !dateInput.value) dateInput.value = snap.todayKey;
+    const goalInput = document.getElementById("stepGoalWeightInput");
+    if (goalInput && document.activeElement !== goalInput) {
+      goalInput.value = w.goalKg != null ? String(w.goalKg) : "";
+    }
+
+    // Inline SVG weight line chart
+    const chartWrap = document.getElementById("stepWeightChartWrap");
+    if (chartWrap) {
+      const pts = w.log.slice(-20);
+      if (pts.length === 0) {
+        chartWrap.innerHTML = `<p class="st-card__sub" style="text-align:center; padding: 18px 0">Log your weight below to plot your progress line.</p>`;
+      } else {
+        const W = 320;
+        const H = 160;
+        const padL = 36;
+        const padR = 14;
+        const padT = 16;
+        const padB = 26;
+        const vals = pts.map((p) => p.weightKg);
+        if (w.goalKg != null) vals.push(w.goalKg);
+        let minV = Math.min(...vals);
+        let maxV = Math.max(...vals);
+        if (maxV - minV < 2) {
+          minV -= 1;
+          maxV += 1;
+        } else {
+          const pad = (maxV - minV) * 0.15;
+          minV -= pad;
+          maxV += pad;
+        }
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const xFor = (idx) => (pts.length === 1 ? padL + plotW / 2 : padL + (idx / (pts.length - 1)) * plotW);
+        const yFor = (val) => padT + ((maxV - val) / (maxV - minV)) * plotH;
+
+        const polyPts = pts.map((p, i) => `${xFor(i).toFixed(1)},${yFor(p.weightKg).toFixed(1)}`).join(" ");
+        const areaPts = `${xFor(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${polyPts} ${xFor(pts.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)}`;
+
+        let goalLineSvg = "";
+        if (w.goalKg != null) {
+          const gy = yFor(w.goalKg).toFixed(1);
+          goalLineSvg = `
+            <line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#10b981" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <text x="${W - padR}" y="${Math.max(12, Number(gy) - 4)}" text-anchor="end" fill="#34d399" font-size="9" font-weight="700">Goal ${w.goalKg} kg</text>
+          `;
+        }
+
+        const dotsSvg = pts
+          .map(
+            (p, i) =>
+              `<circle cx="${xFor(i).toFixed(1)}" cy="${yFor(p.weightKg).toFixed(1)}" r="3.6" fill="#f43f5e" stroke="#0b0f19" stroke-width="1.5"/>`
+          )
+          .join("");
+
+        const firstLabel = E.formatShortDate(pts[0].dateKey);
+        const lastLabel = pts.length > 1 ? E.formatShortDate(pts[pts.length - 1].dateKey) : "";
+
+        chartWrap.innerHTML = `
+          <svg class="st-weight-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight history chart">
+            <defs>
+              <linearGradient id="stWeightArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#e11d48" stop-opacity="0.32"/>
+                <stop offset="100%" stop-color="#e11d48" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <text x="${padL - 5}" y="${padT + 4}" text-anchor="end" fill="#94a3b8" font-size="9">${maxV.toFixed(1)}</text>
+            <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" fill="#94a3b8" font-size="9">${minV.toFixed(1)}</text>
+            ${goalLineSvg}
+            ${pts.length > 1 ? `<polygon points="${areaPts}" fill="url(#stWeightArea)"/>` : ""}
+            ${pts.length > 1 ? `<polyline points="${polyPts}" fill="none" stroke="#f43f5e" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>` : ""}
+            ${dotsSvg}
+            <text x="${padL}" y="${H - 6}" text-anchor="start" fill="#94a3b8" font-size="9">${escapeHtml(firstLabel)}</text>
+            ${lastLabel ? `<text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="#94a3b8" font-size="9">${escapeHtml(lastLabel)}</text>` : ""}
+          </svg>
+        `;
+      }
+    }
+
+    // Recent weight entries list
+    const listEl = document.getElementById("stepWeightHistoryList");
+    if (listEl) {
+      const recent = [...w.log].reverse().slice(0, 6);
+      listEl.innerHTML = recent
+        .map(
+          (item) => `
+          <div class="st-weight-row">
+            <span>${escapeHtml(E.formatHumanDate(item.dateKey, false))}</span>
+            <div style="display:flex; align-items:center; gap:8px">
+              <strong>${item.weightKg.toFixed(1)} kg</strong>
+              <button type="button" class="st-dialog__close" data-step-del-weight="${escapeHtml(item.dateKey)}" aria-label="Delete weight entry" style="min-width:34px; min-height:34px; font-size:0.85rem">✕</button>
+            </div>
+          </div>
+        `
+        )
+        .join("");
+    }
+  }
+
+  // --- 4. Widget Preview & Debug Card ---
+  function renderWidgetPreview() {
+    const E = window.StepEngine;
+    if (!E) return;
+    const w = E.getWidgetData();
+    setText("stepWidgetPrevSteps", `${w.steps.toLocaleString()} / ${w.goal.toLocaleString()}`);
+    setText("stepWidgetPrevSub", `${w.percentage}% · ${w.distanceDisplay}`);
+    const paused = document.getElementById("stepWidgetPrevPaused");
+    if (paused) paused.hidden = w.counterEnabled;
+    const fill = document.getElementById("stepWidgetPrevFill");
+    if (fill) fill.style.width = `${w.barProgress}%`;
+  }
+
+  function renderStepDebugCard() {
+    if (!window.StepSource) return;
+    const info = window.StepSource.getDebugInfo();
+    setText("stepDebugNativeToday", info.nativeToday);
+    setText(
+      "stepDebugWebToday",
+      info.manualToday > 0
+        ? `${info.webToday} (${info.nativeToday} + ${info.manualToday} manual)`
+        : `${info.webToday}`
+    );
+    setText("stepDebugCounterEnabled", info.counterEnabled ? "true" : "false");
+    setText("stepDebugLastSync", info.lastSyncTime || "Never");
+    setText("stepDebugSensorType", info.sensorType || "NONE");
+    setText(
+      "stepDebugBaseline",
+      Number.isFinite(info.baseline) && info.baseline >= 0 ? Math.round(info.baseline) : "-1"
+    );
+    setText("stepDebugDateKey", info.dateKey || "-");
+  }
+
+  function renderAllStepViews(snap) {
+    if (!snap && window.StepEngine) {
+      snap = window.StepEngine.getSnapshot();
+    }
+    if (!snap) return;
+    renderDash(snap);
+    renderHistory(snap);
+    renderCalendar(snap);
+    renderInsights(snap);
+    renderAwards(snap);
+    renderWeight(snap);
+    renderWidgetPreview();
+    renderStepDebugCard();
+  }
+
+  function openDayDetailSheet(dateKey) {
+    const E = window.StepEngine;
+    if (!E || !dateKey) return;
+    activeDayDetailKey = dateKey;
+    const d = E.getDayDetail(dateKey);
+    setText("stepDayDetailTitle", d.humanDate);
+    setText("stepDayDetailTotal", d.totalSteps.toLocaleString());
+    setText("stepDayDetailNative", d.nativeSteps.toLocaleString());
+    setText("stepDayDetailDist", d.distanceDisplay);
+    setText("stepDayDetailCalAct", `${d.calories.toLocaleString()} kcal · ${d.activeMinutes}m`);
+    const inp = document.getElementById("stepDayManualInput");
+    if (inp) inp.value = String(d.manualSteps);
+    const delBtn = document.getElementById("btnStepDayDeleteManual");
+    if (delBtn) delBtn.disabled = d.manualSteps <= 0;
+    openDialog("stepDayDetailDialog");
+  }
+
+  function populatePrefsSheet() {
+    const E = window.StepEngine;
+    if (!E) return;
+    const p = E.getProfile();
+    const prefs = E.getPrefs();
+
+    document.querySelectorAll("#stepPrefUnitGroup [data-step-unit]").forEach((btn) => {
+      const active = btn.getAttribute("data-step-unit") === prefs.unit;
+      btn.setAttribute("aria-pressed", String(active));
+      btn.classList.toggle("is-active", active);
+    });
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = String(v);
+    };
+    setVal("stepPrefHeight", p.heightCm);
+    setVal("stepPrefWeight", p.weightKg);
+    setVal("stepPrefGender", prefs.gender || "");
+    if (prefsGoalPicker) {
+      prefsGoalPicker.setValue(p.goal);
+    }
+    const remOn = document.getElementById("stepPrefReminderOn");
+    if (remOn) remOn.checked = prefs.reminderEnabled;
+    setVal("stepPrefReminderTime", prefs.reminderTime);
+    const remWrap = document.getElementById("stepPrefReminderTimeWrap");
+    if (remWrap) remWrap.style.display = prefs.reminderEnabled ? "flex" : "none";
+    const nudgeOn = document.getElementById("stepPrefAlmostNudge");
+    if (nudgeOn) nudgeOn.checked = prefs.almostNudgeEnabled;
+
+    renderWidgetPreview();
+    renderStepDebugCard();
+  }
+
+  function switchStatsTab(tabName) {
+    activeStatsTab = tabName;
+    const mapping = [
+      { key: "insights", tab: "stepTabInsights", panel: "stepPanelInsights" },
+      { key: "awards", tab: "stepTabAwards", panel: "stepPanelAwards" },
+      { key: "weight", tab: "stepTabWeight", panel: "stepPanelWeight" },
+    ];
+    mapping.forEach((m) => {
+      const selected = m.key === tabName;
+      const tabEl = document.getElementById(m.tab);
+      const panelEl = document.getElementById(m.panel);
+      if (tabEl) {
+        tabEl.setAttribute("aria-selected", String(selected));
+        tabEl.tabIndex = selected ? 0 : -1;
+      }
+      if (panelEl) {
+        panelEl.hidden = !selected;
+      }
+    });
+  }
+
+  // Clean timer lifecycle: only run in-app reminder check while Step module is active & visible
+  function syncStepActiveTimers() {
+    const isStepModule = document.body && document.body.getAttribute("data-active-module") === "step";
+    const isVisible = document.visibilityState === "visible";
+    if (isStepModule && isVisible) {
+      if (!reminderIntervalId) {
+        reminderIntervalId = setInterval(() => {
+          if (window.StepEngine) window.StepEngine.recalculateAll();
+        }, 60000);
+      }
+    } else if (reminderIntervalId) {
+      clearInterval(reminderIntervalId);
+      reminderIntervalId = null;
+    }
+  }
+
+  function bindAllStepListeners() {
+    installDialogLightDismissFallback();
+
+    // Close buttons on Step dialogs
+    document.querySelectorAll("[data-st-close]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        closeDialog(btn.getAttribute("data-st-close"));
+      });
+    });
+
+    // Open Preferences gear buttons (Dash / Cal / Stats headers)
+    document.querySelectorAll(".st-open-prefs-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        populatePrefsSheet();
+        openDialog("stepPrefsDialog");
+      });
+    });
+
+    // Auto-Tracking button (LOCKED native toggle handler preserved)
+    const btnToggle = document.getElementById("btnToggleAutoTrack");
+    btnToggle?.addEventListener("click", async () => {
+      if (!window.StepSource) return;
+      btnToggle.disabled = true;
+      try {
+        const res = await window.StepSource.toggleCounter();
+        if (res && res.permissionDenied) {
+          alert("Activity Recognition permission is required to count steps automatically.");
+        } else if (res && res.sensorUnavailable) {
+          alert("No hardware step sensor was detected on this device.");
+        }
+      } catch (_) {
+        // Never crash on permission denial or native error
+      } finally {
+        btnToggle.disabled = false;
+        if (window.StepEngine) window.StepEngine.recalculateAll();
+      }
+    });
+
+    // Dismiss goal reached celebration banner
+    document.getElementById("btnDismissGoalCelebration")?.addEventListener("click", () => {
+      celebrationVisibleDate = null;
+      if (celebrationHideTimer) {
+        clearTimeout(celebrationHideTimer);
+        celebrationHideTimer = null;
+      }
+      const el = document.getElementById("stepGoalCelebration");
+      if (el) el.hidden = true;
+    });
+
+    // Dismiss daily reminder for today
+    document.getElementById("btnDismissStepReminder")?.addEventListener("click", () => {
+      if (window.StepEngine) window.StepEngine.dismissTodayReminder();
+    });
+
+    // Today's Activity: tap any 24h bar to inspect
+    document.getElementById("stepHourlyChart")?.addEventListener("click", (e) => {
+      const col = e.target.closest("[data-step-hour]");
+      if (!col || !window.StepEngine) return;
+      const hr = parseInt(col.getAttribute("data-step-hour"), 10);
+      if (!Number.isFinite(hr) || hr < 0 || hr > 23) return;
+      selectedHourlyBar = selectedHourlyBar === hr ? null : hr;
+      renderDash(window.StepEngine.getSnapshot());
+    });
+
+    // Week mini-strip: tap any past/today circle to see steps readout
+    document.getElementById("stepWeekStripGrid")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-step-week-date]");
+      if (!btn || btn.disabled) return;
+      const label = btn.getAttribute("data-step-week-label") || "";
+      const steps = parseInt(btn.getAttribute("data-step-week-steps") || "0", 10) || 0;
+      const hit = btn.getAttribute("data-step-week-goal") === "1";
+      setText(
+        "stepWeekStripDetail",
+        `${label} · ${steps.toLocaleString()} steps${hit ? " · Goal reached" : ""}`
+      );
+    });
+
+    // Manual Steps bottom sheet (Add & Edit modes with steps + time)
+    const openManualSheet = (entry) => {
+      const E = window.StepEngine;
+      clearFormError("stepManualError");
+      const inp = document.getElementById("stepCustomInput");
+      const timeInp = document.getElementById("stepManualTimeInput");
+      const quickGrid = document.getElementById("stepManualQuickGrid");
+      const submitBtn = document.getElementById("stepCustomBtn");
+
+      if (entry) {
+        editingManualEntryId = entry.id;
+        setText("stepManualDialogTitle", "Edit Manual Entry");
+        if (submitBtn) submitBtn.textContent = "Save Changes";
+        if (quickGrid) quickGrid.style.display = "none";
+        if (inp) inp.value = String(entry.amount);
+        if (timeInp) timeInp.value = entry.time || (E ? E.getCurrentISTTimeHHMM() : "12:00");
+      } else {
+        editingManualEntryId = null;
+        setText("stepManualDialogTitle", "Add Steps Manually");
+        if (submitBtn) submitBtn.textContent = "Add Steps";
+        if (quickGrid) quickGrid.style.display = "grid";
+        if (inp) inp.value = "";
+        if (timeInp) timeInp.value = E ? E.getCurrentISTTimeHHMM() : "12:00";
+      }
+      openDialog("stepManualDialog");
+    };
+
+    document.getElementById("btnOpenManualSheet")?.addEventListener("click", () => {
+      openManualSheet(null);
+    });
+
+    document.querySelectorAll(".step-quick-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (editingManualEntryId || !window.StepEngine) return;
+        const amount = parseStrictPositiveInt(btn.getAttribute("data-amount"), 1, 100000);
+        const timeVal = document.getElementById("stepManualTimeInput")?.value || "";
+        if (amount !== null) {
+          window.StepEngine.addManualEntry(amount, timeVal);
+          closeDialog("stepManualDialog");
+        }
+      });
+    });
+
+    document.getElementById("stepCustomBtn")?.addEventListener("click", () => {
+      if (!window.StepEngine) return;
+      const inp = document.getElementById("stepCustomInput");
+      const timeVal = document.getElementById("stepManualTimeInput")?.value || "";
+      const val = parseStrictPositiveInt(inp?.value, 1, 100000);
+      if (val === null) {
+        showFormError("stepManualError", "Enter a whole number between 1 and 100,000 steps.");
+        return;
+      }
+      clearFormError("stepManualError");
+      if (editingManualEntryId) {
+        window.StepEngine.editManualEntry(editingManualEntryId, val, timeVal);
+        editingManualEntryId = null;
+      } else {
+        window.StepEngine.addManualEntry(val, timeVal);
+      }
+      if (inp) inp.value = "";
+      closeDialog("stepManualDialog");
+    });
+
+    // Today's manual entries list: Edit & Delete (confirm)
+    document.getElementById("stepManualEntriesList")?.addEventListener("click", async (e) => {
+      if (!window.StepEngine) return;
+      const editBtn = e.target.closest("[data-step-edit-manual]");
+      if (editBtn) {
+        const id = editBtn.getAttribute("data-step-edit-manual");
+        const entries = window.StepEngine.getManualEntriesForDate(window.StepEngine.getTodayKey());
+        const target = entries.find((item) => item.id === id);
+        if (target) openManualSheet(target);
+        return;
+      }
+      const delBtn = e.target.closest("[data-step-del-manual]");
+      if (delBtn) {
+        const id = delBtn.getAttribute("data-step-del-manual");
+        const entries = window.StepEngine.getManualEntriesForDate(window.StepEngine.getTodayKey());
+        const target = entries.find((item) => item.id === id);
+        if (!target) return;
+        const confirmed = await openStepConfirmDialog({
+          title: "Delete manual entry?",
+          message: `Remove +${target.amount.toLocaleString()} manual steps (${window.StepEngine.formatTime12h(target.time)})? Your native sensor steps will not be affected.`,
+          confirmLabel: "Delete",
+        });
+        if (confirmed) {
+          window.StepEngine.deleteManualEntry(id);
         }
       }
-      keysToRemove.forEach((k) => localStorage.removeItem(k));
-      localStorage.removeItem("lifeflow_step_goal");
-      localStorage.removeItem("lifeflow_steps_today");
-      renderSteps();
-      alert("Step data has been reset.");
+    });
+
+    // Shared Daily Step Goal Picker (1,000 – 100,000) mounted in Dash Goal sheet & Step Preferences
+    const btnSaveStepGoal = document.getElementById("btnSaveStepGoal");
+    const dashGoalHost = document.getElementById("stepGoalPickerHost");
+    if (dashGoalHost && window.StepEngine) {
+      dashGoalPicker = mountStepGoalPicker(dashGoalHost, {
+        idPrefix: "stepDashGoal",
+        autofocus: true,
+        getContext: () => {
+          const p = window.StepEngine.getProfile();
+          const prefs = window.StepEngine.getPrefs();
+          return {
+            heightCm: activeGoalSheetContext?.heightCm ?? p.heightCm,
+            weightKg: activeGoalSheetContext?.weightKg ?? p.weightKg,
+            unit: prefs.unit,
+          };
+        },
+        onValidityChange: (valid) => {
+          if (btnSaveStepGoal) btnSaveStepGoal.disabled = !valid;
+        },
+      });
     }
+
+    const btnSaveStepPrefs = document.getElementById("btnSaveStepPrefs");
+    const prefsGoalHost = document.getElementById("stepPrefsGoalPickerHost");
+    if (prefsGoalHost && window.StepEngine) {
+      prefsGoalPicker = mountStepGoalPicker(prefsGoalHost, {
+        idPrefix: "stepPrefsGoal",
+        autofocus: false,
+        getContext: () => {
+          const p = window.StepEngine.getProfile();
+          const hRaw = parseFloat(document.getElementById("stepPrefHeight")?.value || "");
+          const wRaw = parseFloat(document.getElementById("stepPrefWeight")?.value || "");
+          const unitBtn = document.querySelector('#stepPrefUnitGroup [aria-pressed="true"]');
+          const unit = unitBtn?.getAttribute("data-step-unit") === "mi" ? "mi" : "km";
+          return {
+            heightCm: Number.isFinite(hRaw) && hRaw >= 80 && hRaw <= 250 ? hRaw : p.heightCm,
+            weightKg: Number.isFinite(wRaw) && wRaw >= 20 && wRaw <= 300 ? wRaw : p.weightKg,
+            unit,
+          };
+        },
+        onValidityChange: (valid) => {
+          if (btnSaveStepPrefs) btnSaveStepPrefs.disabled = !valid;
+        },
+      });
+    }
+
+    const openGoalSheet = (presetGoal, ctxOverride) => {
+      activeGoalSheetContext = ctxOverride || null;
+      if (dashGoalPicker && window.StepEngine) {
+        const target = presetGoal != null ? presetGoal : window.StepEngine.getProfile().goal;
+        dashGoalPicker.setValue(target);
+      }
+      openDialog("stepGoalDialog");
+    };
+    document.getElementById("btnStepRingGoal")?.addEventListener("click", () => openGoalSheet(null, null));
+    document.getElementById("btnSetStepGoal")?.addEventListener("click", () => openGoalSheet(null, null));
+
+    document.getElementById("stepGoalDialog")?.addEventListener("close", () => {
+      activeGoalSheetContext = null;
+    });
+
+    btnSaveStepGoal?.addEventListener("click", async () => {
+      if (!dashGoalPicker || !window.StepEngine) return;
+      const val = dashGoalPicker.getValue();
+      if (val === null) return;
+      const p = window.StepEngine.getProfile();
+      const h = activeGoalSheetContext?.heightCm ?? p.heightCm;
+      const w = activeGoalSheetContext?.weightKg ?? p.weightKg;
+      const onSaved = activeGoalSheetContext?.onSaved;
+      await window.StepEngine.saveProfile(val, h, w);
+      if (typeof onSaved === "function") {
+        onSaved(val);
+      }
+      activeGoalSheetContext = null;
+      closeDialog("stepGoalDialog");
+    });
+
+    // BMI bottom sheet (saves in Step data only and syncs via setProfile)
+    const updateBmiPreview = () => {
+      if (!window.StepEngine) return;
+      clearFormError("stepBmiError");
+      const h = parseFloat(document.getElementById("stepBmiHeightInput")?.value || "");
+      const w = parseFloat(document.getElementById("stepBmiWeightInput")?.value || "");
+      if (Number.isFinite(h) && h >= 80 && h <= 250 && Number.isFinite(w) && w >= 20 && w <= 300) {
+        const res = window.StepEngine.computeBMI(h, w);
+        setText("stepBmiPreviewVal", `${res.bmi.toFixed(1)} · ${res.category}`);
+      } else {
+        setText("stepBmiPreviewVal", "—");
+      }
+    };
+    document.getElementById("btnOpenBmiSheet")?.addEventListener("click", () => {
+      clearFormError("stepBmiError");
+      if (window.StepEngine) {
+        const p = window.StepEngine.getProfile();
+        const hEl = document.getElementById("stepBmiHeightInput");
+        const wEl = document.getElementById("stepBmiWeightInput");
+        if (hEl) hEl.value = String(p.heightCm);
+        if (wEl) wEl.value = String(p.weightKg);
+        updateBmiPreview();
+      }
+      openDialog("stepBmiDialog");
+    });
+    document.getElementById("stepBmiHeightInput")?.addEventListener("input", updateBmiPreview);
+    document.getElementById("stepBmiWeightInput")?.addEventListener("input", updateBmiPreview);
+    document.getElementById("btnSaveStepBmi")?.addEventListener("click", async () => {
+      const h = parseFloat(document.getElementById("stepBmiHeightInput")?.value || "");
+      const w = parseFloat(document.getElementById("stepBmiWeightInput")?.value || "");
+      if (!Number.isFinite(h) || h < 80 || h > 250 || !Number.isFinite(w) || w < 20 || w > 300) {
+        showFormError("stepBmiError", "Enter a valid height (80–250 cm) and weight (20–300 kg).");
+        return;
+      }
+      clearFormError("stepBmiError");
+      if (window.StepEngine) {
+        const p = window.StepEngine.getProfile();
+        await window.StepEngine.saveProfile(p.goal, h, w);
+      }
+      closeDialog("stepBmiDialog");
+    });
+
+    // History period, navigation & metric controls
+    document.getElementById("stepHistPeriodBar")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-step-period]");
+      if (!btn || !window.StepEngine) return;
+      histPeriod = btn.getAttribute("data-step-period") || "week";
+      histAnchorKey = window.StepEngine.getTodayKey();
+      renderHistory(window.StepEngine.getSnapshot());
+    });
+
+    document.getElementById("stepHistMetricBar")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-step-metric]");
+      if (!btn || !window.StepEngine) return;
+      histMetric = btn.getAttribute("data-step-metric") || "steps";
+      renderHistory(window.StepEngine.getSnapshot());
+    });
+
+    const shiftHistAnchor = (dir) => {
+      const E = window.StepEngine;
+      if (!E) return;
+      const todayKey = E.getTodayKey();
+      if (!histAnchorKey) histAnchorKey = todayKey;
+      if (histPeriod === "day") {
+        histAnchorKey = E.shiftDateKey(histAnchorKey, dir);
+      } else if (histPeriod === "week") {
+        histAnchorKey = E.shiftDateKey(histAnchorKey, dir * 7);
+      } else if (histPeriod === "month") {
+        const p = histAnchorKey.split("-").map(Number);
+        const d = new Date(Date.UTC(p[0], p[1] - 1 + dir, 15));
+        histAnchorKey = E.formatYMD(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+      } else {
+        const p = histAnchorKey.split("-").map(Number);
+        histAnchorKey = E.formatYMD(p[0] + dir, 5, 15);
+      }
+      if (histAnchorKey > todayKey) histAnchorKey = todayKey;
+      renderHistory(E.getSnapshot());
+    };
+    document.getElementById("btnStepHistPrev")?.addEventListener("click", () => shiftHistAnchor(-1));
+    document.getElementById("btnStepHistNext")?.addEventListener("click", () => shiftHistAnchor(1));
+
+    // Tap a chart bar in Week/Month view -> day details
+    document.getElementById("stepHistChart")?.addEventListener("click", (e) => {
+      const col = e.target.closest("[data-step-bar-date]");
+      if (!col) return;
+      const dk = col.getAttribute("data-step-bar-date");
+      if (dk) openDayDetailSheet(dk);
+    });
+
+    // Calendar navigation & day tap
+    document.getElementById("stepCalPrev")?.addEventListener("click", () => {
+      calMonth -= 1;
+      if (calMonth < 0) {
+        calMonth = 11;
+        calYear -= 1;
+      }
+      if (window.StepEngine) renderCalendar(window.StepEngine.getSnapshot());
+    });
+    document.getElementById("stepCalNext")?.addEventListener("click", () => {
+      calMonth += 1;
+      if (calMonth > 11) {
+        calMonth = 0;
+        calYear += 1;
+      }
+      if (window.StepEngine) renderCalendar(window.StepEngine.getSnapshot());
+    });
+    document.getElementById("stepCalendarGrid")?.addEventListener("click", (e) => {
+      const cell = e.target.closest("[data-step-cal-date]");
+      if (!cell || cell.disabled) return;
+      const dk = cell.getAttribute("data-step-cal-date");
+      if (dk) openDayDetailSheet(dk);
+    });
+
+    // Day Detail Sheet: Edit / Delete Manual ONLY (never touches native!)
+    document.getElementById("btnStepDaySaveManual")?.addEventListener("click", () => {
+      if (!activeDayDetailKey || !window.StepEngine) return;
+      const raw = document.getElementById("stepDayManualInput")?.value;
+      const val = parseInt(raw || "0", 10);
+      if (!Number.isFinite(val) || val < 0) {
+        alert("Manual steps must be 0 or greater.");
+        return;
+      }
+      window.StepEngine.setManualStepsForDate(activeDayDetailKey, val);
+      closeDialog("stepDayDetailDialog");
+    });
+
+    document.getElementById("btnStepDayDeleteManual")?.addEventListener("click", async () => {
+      if (!activeDayDetailKey || !window.StepEngine) return;
+      const confirmed = await openStepConfirmDialog({
+        title: "Delete manual steps?",
+        message: "This removes only your manually logged steps for this date. Native sensor steps will not be affected.",
+        confirmLabel: "Delete Manual",
+      });
+      if (confirmed) {
+        window.StepEngine.deleteManualStepsForDate(activeDayDetailKey);
+        closeDialog("stepDayDetailDialog");
+      }
+    });
+
+    // Stats top tabs (click + keyboard ArrowLeft/ArrowRight/Home/End)
+    const tablist = document.getElementById("stepStatsTablist");
+    tablist?.addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-step-tab]");
+      if (!tab) return;
+      switchStatsTab(tab.getAttribute("data-step-tab"));
+    });
+    tablist?.addEventListener("keydown", (e) => {
+      const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        tabs[nextIdx].focus();
+        switchStatsTab(tabs[nextIdx].getAttribute("data-step-tab"));
+      }
+    });
+
+    // Weight tab: log weight & delete weight entry
+    document.getElementById("btnLogStepWeight")?.addEventListener("click", async () => {
+      if (!window.StepEngine) return;
+      const wVal = parseFloat(document.getElementById("stepWeightInput")?.value || "");
+      const dateVal = document.getElementById("stepWeightDateInput")?.value || window.StepEngine.getTodayKey();
+      const goalValRaw = document.getElementById("stepGoalWeightInput")?.value;
+      const goalVal = goalValRaw !== "" ? parseFloat(goalValRaw) : undefined;
+
+      if (!Number.isFinite(wVal) || wVal < 20 || wVal > 300) {
+        alert("Please enter a valid weight between 20 and 300 kg.");
+        return;
+      }
+      await window.StepEngine.logWeight(wVal, dateVal, goalVal);
+      const wInp = document.getElementById("stepWeightInput");
+      if (wInp) wInp.value = "";
+    });
+
+    document.getElementById("stepWeightHistoryList")?.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-step-del-weight]");
+      if (!btn || !window.StepEngine) return;
+      const dk = btn.getAttribute("data-step-del-weight");
+      const confirmed = await openStepConfirmDialog({
+        title: "Delete weight entry?",
+        message: `Remove the logged weight for ${window.StepEngine.formatHumanDate(dk, true)}?`,
+        confirmLabel: "Delete",
+      });
+      if (confirmed) {
+        await window.StepEngine.deleteWeightEntry(dk);
+      }
+    });
+
+    // Smart Goal Analyzer ("Calculate" -> "Use this goal" opens shared Goal Picker prefilled & calls setProfile)
+    document.getElementById("btnCalculateSmartStepGoal")?.addEventListener("click", () => {
+      if (!window.StepEngine) return;
+      const age = parseInt(document.getElementById("stepCalcAge")?.value || "", 10);
+      const weight = parseFloat(document.getElementById("stepCalcWeight")?.value || "");
+      const height = parseFloat(document.getElementById("stepCalcHeight")?.value || "");
+      if (
+        !Number.isFinite(age) || age < 10 || age > 100 ||
+        !Number.isFinite(weight) || weight < 20 || weight > 300 ||
+        !Number.isFinite(height) || height < 80 || height > 250
+      ) {
+        alert("Please enter valid Age (10–100), Weight (20–300 kg), and Height (80–250 cm).");
+        return;
+      }
+      const rawIdeal = 6000 + height * 15 + weight * 10 - age * 5;
+      const ideal = Math.min(
+        Math.max(Math.round(rawIdeal / 100) * 100, window.StepEngine.MIN_GOAL),
+        window.StepEngine.MAX_GOAL
+      );
+      pendingSmartGoal = { ideal, height, weight };
+      const resEl = document.getElementById("stepSmartGoalResult");
+      if (resEl) {
+        resEl.textContent = `Recommended target: ${ideal.toLocaleString()} steps/day`;
+        resEl.style.display = "block";
+      }
+      const useBtn = document.getElementById("btnUseSmartStepGoal");
+      if (useBtn) useBtn.style.display = "inline-flex";
+    });
+
+    document.getElementById("btnUseSmartStepGoal")?.addEventListener("click", () => {
+      if (!pendingSmartGoal || !window.StepEngine) return;
+      openGoalSheet(pendingSmartGoal.ideal, {
+        heightCm: pendingSmartGoal.height,
+        weightKg: pendingSmartGoal.weight,
+        onSaved: (savedGoal) => {
+          const resEl = document.getElementById("stepSmartGoalResult");
+          if (resEl) {
+            resEl.textContent = `Saved ${savedGoal.toLocaleString()} steps/day and synced to widget.`;
+          }
+        },
+      });
+    });
+
+    // Danger Zone Reset (strong confirm -> clears web + native + refreshes widget)
+    document.getElementById("btnResetStepData")?.addEventListener("click", async () => {
+      const confirmed = await openStepConfirmDialog({
+        title: "Reset all step data?",
+        message:
+          "This permanently deletes ALL saved web & native step totals, hourly history, manual logs, weight entries, and resets the home widget to 0 / 10,000. Other trackers are unaffected.",
+        confirmLabel: "Reset Everything",
+      });
+      if (confirmed && window.StepSource) {
+        await window.StepSource.resetAllData();
+        if (window.StepEngine) {
+          histAnchorKey = window.StepEngine.getTodayKey();
+          window.StepEngine.recalculateAll();
+        }
+      }
+    });
+
+    // Preferences Bottom Sheet controls
+    document.getElementById("stepPrefUnitGroup")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-step-unit]");
+      if (!btn) return;
+      const chosen = btn.getAttribute("data-step-unit");
+      document.querySelectorAll("#stepPrefUnitGroup [data-step-unit]").forEach((b) => {
+        const active = b.getAttribute("data-step-unit") === chosen;
+        b.setAttribute("aria-pressed", String(active));
+        b.classList.toggle("is-active", active);
+      });
+      if (prefsGoalPicker) prefsGoalPicker.refreshPreview();
+    });
+
+    document.getElementById("stepPrefHeight")?.addEventListener("input", () => {
+      if (prefsGoalPicker) prefsGoalPicker.refreshPreview();
+    });
+    document.getElementById("stepPrefWeight")?.addEventListener("input", () => {
+      if (prefsGoalPicker) prefsGoalPicker.refreshPreview();
+    });
+
+    document.getElementById("stepPrefReminderOn")?.addEventListener("change", (e) => {
+      const wrap = document.getElementById("stepPrefReminderTimeWrap");
+      if (wrap) wrap.style.display = e.target.checked ? "flex" : "none";
+    });
+
+    document.getElementById("btnSaveStepPrefs")?.addEventListener("click", async () => {
+      if (!window.StepEngine) return;
+      const goal = prefsGoalPicker ? prefsGoalPicker.getValue() : window.StepEngine.getProfile().goal;
+      if (goal === null) return;
+      const unitBtn = document.querySelector('#stepPrefUnitGroup [aria-pressed="true"]');
+      const unit = unitBtn?.getAttribute("data-step-unit") === "mi" ? "mi" : "km";
+      const heightCm = parseFloat(document.getElementById("stepPrefHeight")?.value || "");
+      const weightKg = parseFloat(document.getElementById("stepPrefWeight")?.value || "");
+      const gender = document.getElementById("stepPrefGender")?.value || "";
+      const reminderEnabled = Boolean(document.getElementById("stepPrefReminderOn")?.checked);
+      const reminderTime = document.getElementById("stepPrefReminderTime")?.value || "19:00";
+      const almostNudgeEnabled = Boolean(document.getElementById("stepPrefAlmostNudge")?.checked);
+
+      window.StepEngine.updatePrefs({
+        unit,
+        gender,
+        reminderEnabled,
+        reminderTime,
+        almostNudgeEnabled,
+      });
+      await window.StepEngine.saveProfile(goal, heightCm, weightKg);
+      closeDialog("stepPrefsDialog");
+    });
+
+    // Hidden "Step Debug" card inside Step Preferences (tap version text 5 times)
+    let tapCount = 0;
+    let tapTimer = null;
+    document.getElementById("stepVersionTapTarget")?.addEventListener("click", async () => {
+      tapCount += 1;
+      if (tapTimer) clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => {
+        tapCount = 0;
+      }, 3000);
+      if (tapCount >= 5) {
+        tapCount = 0;
+        const card = document.getElementById("stepDebugCard");
+        if (card) {
+          const isHidden = card.style.display === "none" || !card.style.display;
+          card.style.display = isHidden ? "block" : "none";
+          if (isHidden && window.StepSource) {
+            await window.StepSource.syncAll();
+          }
+        }
+      }
+    });
+
+    document.getElementById("btnStepDebugRefresh")?.addEventListener("click", async () => {
+      if (window.StepSource) {
+        await window.StepSource.syncAll();
+      }
+    });
+
+    // Observe module switches & visibility for timer cleanup
+    if (document.body && typeof MutationObserver !== "undefined") {
+      const obs = new MutationObserver(syncStepActiveTimers);
+      obs.observe(document.body, { attributes: true, attributeFilter: ["data-active-module"] });
+    }
+    document.addEventListener("visibilitychange", syncStepActiveTimers);
+    window.addEventListener("pagehide", () => {
+      if (reminderIntervalId) {
+        clearInterval(reminderIntervalId);
+        reminderIntervalId = null;
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindAllStepListeners();
+
+    if (window.StepEngine) {
+      const p = window.StepEngine.getProfile();
+      const wIn = document.getElementById("stepCalcWeight");
+      const hIn = document.getElementById("stepCalcHeight");
+      if (wIn && !wIn.value) wIn.value = String(p.weightKg);
+      if (hIn && !hIn.value) hIn.value = String(p.heightCm);
+
+      window.StepEngine.subscribe(renderAllStepViews);
+    }
+
+    // Wire StepSource -> StepEngine.recalculateAll() so every native event/sync refreshes all views
+    if (window.StepSource) {
+      window.StepSource.init(() => {
+        if (window.StepEngine) {
+          window.StepEngine.recalculateAll();
+        }
+      }).then(() => {
+        if (window.StepEngine && typeof window.StepEngine.ensureDefaultGoalSynced === "function") {
+          window.StepEngine.ensureDefaultGoalSynced();
+        }
+      });
+    } else if (window.StepEngine) {
+      window.StepEngine.recalculateAll();
+    }
+
+    syncStepActiveTimers();
   });
-});
+
+  return function renderStepsEntryPoint() {
+    if (window.StepEngine) {
+      window.StepEngine.recalculateAll();
+    }
+    syncStepActiveTimers();
+  };
+})();
 
 // Initial renders for all mini-apps
 document.addEventListener("DOMContentLoaded", () => {
