@@ -8,22 +8,22 @@
 #view-step-calendar,
 #view-step-analytics,
 dialog.st-dialog {
-  --st-crimson: #e11d48;
-  --st-crimson-hi: #f43f5e;
-  --st-crimson-soft: rgba(225, 29, 72, 0.14);
-  --st-crimson-border: rgba(244, 63, 94, 0.32);
-  --st-green: #10b981;
-  --st-green-hi: #34d399;
-  --st-green-soft: rgba(16, 185, 129, 0.16);
-  --st-amber: #f59e0b;
-  --st-amber-soft: rgba(245, 158, 11, 0.15);
-  --st-blue: #38bdf8;
-  --st-blue-soft: rgba(56, 189, 248, 0.15);
-  --st-surface: var(--bg-card, #131a2a);
-  --st-surface-alt: var(--bg-elevated, #1a2338);
-  --st-border: var(--border, #1e293b);
-  --st-text: var(--text, #f8fafc);
-  --st-muted: var(--text-secondary, #94a3b8);
+  --st-crimson: var(--accent);
+  --st-crimson-hi: var(--accent-hi);
+  --st-crimson-soft: var(--accent-soft);
+  --st-crimson-border: var(--accent-border);
+  --st-green: var(--success);
+  --st-green-hi: var(--success);
+  --st-green-soft: var(--success-soft);
+  --st-amber: var(--warning);
+  --st-amber-soft: var(--warning-soft);
+  --st-blue: var(--accent);
+  --st-blue-soft: var(--accent-soft);
+  --st-surface: var(--surface);
+  --st-surface-alt: var(--surface-2);
+  --st-border: var(--border);
+  --st-text: var(--text);
+  --st-muted: var(--text-muted);
 }
 
 #view-step-dashboard,
@@ -50,16 +50,20 @@ dialog.st-dialog {
 
 .st-header__title {
   margin: 0;
-  font-size: 1.35rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-family: var(--font-heading);
+  font-size: clamp(26px, 7.5vw, 34px);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
   color: var(--st-text);
-  line-height: 1.2;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
 }
 
 .st-header__subtitle {
-  margin: 2px 0 0;
-  font-size: 0.82rem;
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--st-muted);
 }
 
@@ -74,14 +78,16 @@ dialog.st-dialog {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 12px;
-  min-height: 36px;
-  border-radius: 999px;
+  padding: 6px 14px;
+  min-height: 40px;
+  border-radius: var(--r-chip);
   background: var(--st-crimson-soft);
   border: 1px solid var(--st-crimson-border);
-  color: var(--st-crimson-hi);
-  font-size: 0.82rem;
-  font-weight: 700;
+  color: var(--accent);
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -93,25 +99,26 @@ dialog.st-dialog {
   min-width: 44px;
   min-height: 44px;
   padding: 0;
-  border-radius: 12px;
+  border-radius: 16px;
   border: 1px solid var(--st-border);
-  background: var(--st-surface);
+  background: var(--st-surface-alt);
   color: var(--st-text);
   cursor: pointer;
+  transition: transform var(--transition), background var(--transition);
 }
 
 .st-icon-btn:active {
-  opacity: 0.85;
+  transform: scale(0.95);
 }
 
 /* --- Cards --- */
 .st-card {
   background: var(--st-surface);
   border: 1px solid var(--st-border);
-  border-radius: var(--radius, 16px);
-  padding: 1rem;
-  margin-bottom: 1rem;
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--r-card);
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
+  box-shadow: var(--shadow-card);
 }
 
 .st-card__head {
@@ -119,19 +126,21 @@ dialog.st-dialog {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-3);
 }
 
 .st-card__title {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 700;
+  font-family: var(--font-heading);
+  font-size: 19px;
+  font-weight: 800;
   color: var(--st-text);
 }
 
 .st-card__sub {
   margin: 2px 0 0;
-  font-size: 0.78rem;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--st-muted);
 }
 
@@ -315,9 +324,10 @@ dialog.st-dialog {
 }
 
 .st-ring-count {
-  font-size: clamp(1.75rem, 6.2vw, 2.3rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-family: var(--font-heading);
+  font-size: clamp(28px, 7.5vw, 38px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
   color: var(--st-text);
   font-variant-numeric: tabular-nums;
   line-height: 1.05;
@@ -401,22 +411,29 @@ dialog.st-dialog {
 
 .st-track-btn {
   width: 100%;
-  min-height: 48px;
-  border-radius: 14px;
+  min-height: 52px;
+  border-radius: var(--r-button);
   border: 1px solid transparent;
-  font-size: 0.95rem;
-  font-weight: 700;
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   cursor: pointer;
+  transition: transform var(--transition), background var(--transition);
+}
+
+.st-track-btn:active {
+  transform: scale(0.97);
 }
 
 .st-track-btn--start {
-  background: linear-gradient(135deg, var(--st-crimson) 0%, var(--st-crimson-hi) 100%);
+  background: var(--accent);
   color: #ffffff;
-  box-shadow: 0 6px 18px rgba(225, 29, 72, 0.28);
+  box-shadow: 0 6px 18px var(--accent-glow);
 }
 
 .st-track-btn--pause {
@@ -476,37 +493,44 @@ dialog.st-dialog {
 }
 
 .st-action-pill {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 12px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--r-button);
   border: 1px solid var(--st-border);
   background: var(--st-surface-alt);
   color: var(--st-text);
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-family: var(--font-heading);
+  font-size: 13.5px;
+  font-weight: 800;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   cursor: pointer;
+  transition: transform var(--transition);
+}
+
+.st-action-pill:active {
+  transform: scale(0.97);
 }
 
 /* --- Stat Cards Grid (2x2) --- */
 .st-stats-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 1rem;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 
 .st-metric-card {
   background: var(--st-surface);
   border: 1px solid var(--st-border);
-  border-radius: 14px;
-  padding: 12px;
+  border-radius: var(--r-card);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -518,33 +542,39 @@ dialog.st-dialog {
 }
 
 .st-metric-card__label {
-  font-size: 0.76rem;
-  font-weight: 600;
+  font-family: var(--font-heading);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
   color: var(--st-muted);
 }
 
 .st-metric-card__icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: var(--st-crimson-soft);
-  color: var(--st-crimson-hi);
+  color: var(--accent);
   flex-shrink: 0;
 }
 
 .st-metric-card__value {
-  font-size: 1.2rem;
-  font-weight: 800;
+  font-family: var(--font-heading);
+  font-size: clamp(20px, 5.2vw, 24px);
+  font-weight: 900;
   color: var(--st-text);
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .st-metric-card__sub {
-  font-size: 0.72rem;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--st-muted);
 }
 
@@ -564,8 +594,9 @@ dialog.st-dialog {
 }
 
 .st-bmi-num {
-  font-size: 1.6rem;
-  font-weight: 800;
+  font-family: var(--font-heading);
+  font-size: 28px;
+  font-weight: 900;
   color: var(--st-text);
   font-variant-numeric: tabular-nums;
 }
@@ -1030,16 +1061,17 @@ dialog.st-dialog {
   top: 0;
   left: clamp(28px, var(--thumb-pct, 9%), calc(100% - 28px));
   transform: translateX(-50%);
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--st-crimson);
+  padding: 3px 10px;
+  border-radius: var(--r-chip);
+  background: var(--accent);
   color: #ffffff;
-  font-size: 0.74rem;
+  font-family: var(--font-heading);
+  font-size: 12px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 3px 10px rgba(225, 29, 72, 0.35);
+  box-shadow: 0 3px 10px var(--accent-glow);
 }
 
 .st-goal-slider {
@@ -1047,8 +1079,8 @@ dialog.st-dialog {
   --slider-thumb-size: 24px;
   --slider-track-radius: 999px;
   --slider-thumb-radius: 50%;
-  --slider-track-color: #334155;
-  --slider-fill-color: var(--st-crimson-hi);
+  --slider-track-color: var(--surface-2);
+  --slider-fill-color: var(--accent);
   --slider-thumb-color: #ffffff;
   --slider-direction: to right;
   --attr-min: 1000;
@@ -1329,20 +1361,24 @@ dialog.st-dialog {
 
 .st-metric-pill {
   flex: 1;
-  min-height: 36px;
-  border-radius: 999px;
+  min-height: 44px;
+  border-radius: var(--r-chip);
   border: 1px solid var(--st-border);
   background: var(--st-surface-alt);
   color: var(--st-muted);
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-family: var(--font-heading);
+  font-size: 12.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
   cursor: pointer;
+  transition: background var(--transition), color var(--transition);
 }
 
 .st-metric-pill[aria-pressed="true"] {
-  background: var(--st-crimson-soft);
-  border-color: var(--st-crimson-border);
-  color: var(--st-crimson-hi);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
 }
 
 .st-chart-box {
@@ -1352,15 +1388,15 @@ dialog.st-dialog {
   padding-bottom: 24px;
   display: flex;
   align-items: flex-end;
-  gap: 3px;
-  border-bottom: 1px solid var(--st-border);
+  gap: 4px;
+  border-bottom: 1px solid var(--chart-grid);
 }
 
 .st-chart-goal-line {
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 1.5px dashed rgba(244, 63, 94, 0.65);
+  border-top: 1.5px dashed var(--accent-border);
   pointer-events: none;
   z-index: 1;
 }
@@ -1415,9 +1451,9 @@ dialog.st-dialog {
 
 .st-bar-fill {
   width: min(22px, 76%);
-  min-height: 3px;
-  border-radius: 5px 5px 2px 2px;
-  background: var(--st-crimson);
+  min-height: 4px;
+  border-radius: 8px 8px 3px 3px;
+  background: var(--accent);
 }
 
 .st-bar-fill--goal {
@@ -1809,15 +1845,23 @@ dialog.st-dialog {
 }
 
 .st-btn-crimson {
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 12px;
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: var(--r-button);
   border: none;
-  background: linear-gradient(135deg, var(--st-crimson) 0%, var(--st-crimson-hi) 100%);
+  background: var(--accent);
   color: #ffffff;
-  font-size: 0.9rem;
-  font-weight: 700;
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  box-shadow: 0 6px 18px var(--accent-glow);
   cursor: pointer;
+  transition: transform var(--transition), background var(--transition);
+}
+
+.st-btn-crimson:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .st-btn-crimson:disabled {
@@ -1827,26 +1871,33 @@ dialog.st-dialog {
 }
 
 .st-btn-ghost {
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 12px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: var(--r-button);
   border: 1px solid var(--st-border);
   background: var(--st-surface-alt);
   color: var(--st-text);
-  font-size: 0.86rem;
-  font-weight: 600;
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 800;
   cursor: pointer;
+  transition: transform var(--transition), background var(--transition);
+}
+
+.st-btn-ghost:active {
+  transform: scale(0.97);
 }
 
 .st-btn-danger {
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  background: rgba(239, 68, 68, 0.16);
-  color: #fca5a5;
-  font-size: 0.88rem;
-  font-weight: 700;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: var(--r-button);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 800;
   cursor: pointer;
 }
 
@@ -1858,8 +1909,8 @@ dialog.st-dialog {
   color: var(--st-text);
   width: min(100vw - 24px, 460px);
   max-height: 88dvh;
-  border-radius: 20px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--shadow-float);
   margin: auto;
   overflow: hidden;
 }
@@ -1870,8 +1921,10 @@ dialog.st-dialog[open] {
 }
 
 dialog.st-dialog.st-sheet {
-  margin-bottom: 12px;
+  margin-bottom: 0;
   margin-top: auto;
+  width: min(100vw, 480px);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
 }
 
 dialog.st-dialog:modal {
@@ -1879,7 +1932,7 @@ dialog.st-dialog:modal {
 }
 
 dialog.st-dialog::backdrop {
-  background: rgba(7, 11, 22, 0.72);
+  background: var(--backdrop);
   backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -1888,8 +1941,8 @@ dialog.st-dialog::backdrop {
 .st-sheet__handle {
   width: 40px;
   height: 4px;
-  border-radius: 999px;
-  background: var(--st-border);
+  border-radius: var(--r-chip);
+  background: var(--border-strong);
   margin: 10px auto 2px;
   flex-shrink: 0;
 }
@@ -1899,13 +1952,14 @@ dialog.st-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 14px 18px;
   border-bottom: 1px solid var(--st-border);
 }
 
 .st-dialog__title {
   margin: 0;
-  font-size: 1.05rem;
+  font-family: var(--font-heading);
+  font-size: 20px;
   font-weight: 800;
   color: var(--st-text);
 }
@@ -1986,11 +2040,11 @@ dialog.st-dialog::backdrop {
 
 /* --- Widget Preview Card inside Step Preferences --- */
 .st-widget-preview {
-  background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%);
-  color: #0f172a;
-  border-radius: 16px;
-  padding: 12px 14px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: var(--st-surface-alt);
+  color: var(--st-text);
+  border-radius: var(--r-button);
+  padding: 14px 16px;
+  border: 1px solid var(--st-border);
 }
 
 .st-widget-preview__top {
@@ -2001,11 +2055,11 @@ dialog.st-dialog::backdrop {
 }
 
 .st-widget-preview__icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: rgba(112, 0, 255, 0.12);
-  color: #7000ff;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2013,46 +2067,47 @@ dialog.st-dialog::backdrop {
 }
 
 .st-widget-preview__steps {
-  font-size: 1.05rem;
-  font-weight: 800;
-  color: #0f172a;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--st-text);
   font-variant-numeric: tabular-nums;
 }
 
 .st-widget-preview__sub {
-  font-size: 0.76rem;
+  font-size: 12.5px;
   font-weight: 700;
-  color: #334155;
+  color: var(--st-muted);
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
 .st-widget-preview__paused {
-  color: #b45309;
+  color: var(--warning);
   font-weight: 800;
 }
 
 .st-widget-preview__bar {
   height: 8px;
-  border-radius: 999px;
-  background: #e2e8f0;
+  border-radius: var(--r-chip);
+  background: var(--surface);
   overflow: hidden;
 }
 
 .st-widget-preview__fill {
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #7000ff 0%, #e11d48 100%);
+  border-radius: var(--r-chip);
+  background: var(--accent);
 }
 
 /* --- Battery Setup & Debug --- */
 .st-battery-box {
   background: var(--st-surface-alt);
   border: 1px solid var(--st-border);
-  border-radius: 12px;
-  padding: 12px;
-  font-size: 0.8rem;
+  border-radius: var(--r-input);
+  padding: 14px;
+  font-size: 13px;
   color: var(--st-muted);
   line-height: 1.45;
 }
@@ -2064,8 +2119,9 @@ dialog.st-dialog::backdrop {
 }
 
 .st-danger-card {
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  border-radius: var(--r-card);
 }
 
 .st-debug-grid {

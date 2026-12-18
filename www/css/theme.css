@@ -1,0 +1,227 @@
+/* ==========================================================================
+   MeShine — Global Design Tokens & Local Bundled Typography (theme.css)
+   Single source of truth for all 8 trackers & Settings.
+   ========================================================================== */
+
+/* --- Local Bundled Fonts (Offline-ready for APK, zero CDN) --- */
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: swap;
+  src: url('../assets/fonts/nunito-variable.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('../assets/fonts/inter-variable.woff2') format('woff2');
+}
+
+/* --- Core Design Tokens (Dark Default: Charcoal Slate) --- */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg: #1f222b;
+  --surface: #2a2e3a;
+  --surface-2: #343949;
+  --border: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --backdrop: rgba(12, 14, 20, 0.68);
+  --topbar-bg: rgba(31, 34, 43, 0.88);
+  --floating-bar-bg: rgba(52, 57, 73, 0.94);
+
+  /* Text */
+  --text: #ffffff;
+  --text-muted: #9aa0b4;
+
+  /* ========================================================================
+     SINGLE ACCENT SOURCE — Change ONLY this one line to re-skin the whole app
+     (e.g., switch #2f6bff to crimson #e11d48)
+     ======================================================================== */
+  --accent: #2f6bff;
+
+  /* Derived accent tokens (auto-update when --accent changes) */
+  --accent-soft: rgba(47, 107, 255, 0.18);
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #000000);
+  --accent-hi: color-mix(in srgb, var(--accent) 78%, #ffffff);
+  --accent-border: color-mix(in srgb, var(--accent) 34%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 28%, transparent);
+  --accent-on: #ffffff;
+
+  /* Semantic Status Colors */
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.16);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.16);
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.16);
+  --danger-border: rgba(239, 68, 68, 0.34);
+
+  /* Soft Consistent Stat Card Tints (Dark) */
+  --tint-blue-bg: linear-gradient(145deg, rgba(47, 107, 255, 0.24) 0%, rgba(42, 46, 58, 0.96) 100%);
+  --tint-blue-fg: #7aa6ff;
+  --tint-green-bg: linear-gradient(145deg, rgba(34, 197, 94, 0.22) 0%, rgba(42, 46, 58, 0.96) 100%);
+  --tint-green-fg: #4ade80;
+  --tint-amber-bg: linear-gradient(145deg, rgba(245, 158, 11, 0.22) 0%, rgba(42, 46, 58, 0.96) 100%);
+  --tint-amber-fg: #fbbf24;
+  --tint-red-bg: linear-gradient(145deg, rgba(239, 68, 68, 0.22) 0%, rgba(42, 46, 58, 0.96) 100%);
+  --tint-red-fg: #f87171;
+  --tint-purple-bg: linear-gradient(145deg, rgba(139, 92, 246, 0.22) 0%, rgba(42, 46, 58, 0.96) 100%);
+  --tint-purple-fg: #c084fc;
+  --tint-cyan-bg: linear-gradient(145deg, rgba(6, 182, 212, 0.22) 0%, rgba(42, 46, 58, 0.96) 100%);
+  --tint-cyan-fg: #38bdf8;
+
+  /* Radii */
+  --r-card: 24px;
+  --r-chip: 999px;
+  --r-button: 18px;
+  --r-input: 16px;
+  --r-sheet: 28px;
+  --r-bar: 28px;
+
+  /* Shadows */
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.36);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.2);
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --page-px: 18px;
+
+  /* Typography */
+  --font-heading: 'Nunito', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', 'Nunito', system-ui, -apple-system, sans-serif;
+  --font: var(--font-body);
+
+  /* Layout Dimensions */
+  --sidebar-width: 272px;
+  --topbar-height: 68px;
+  --mobile-nav-height: 70px;
+  --mobile-nav-offset: 94px;
+
+  /* Transitions */
+  --transition: 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Chart Tokens */
+  --chart-grid: rgba(255, 255, 255, 0.08);
+  --chart-bar: var(--accent);
+  --chart-track: var(--surface-2);
+
+  /* Native form controls */
+  accent-color: var(--accent);
+
+  /* Legacy Variable Aliases (keeps all existing tracker CSS seamlessly unified) */
+  --bg-card: var(--surface);
+  --bg-card-hover: var(--surface-2);
+  --bg-elevated: var(--surface-2);
+  --bg-sidebar: var(--surface);
+  --text-secondary: var(--text-muted);
+  --border-light: var(--border);
+  --primary: var(--accent);
+  --primary-hover: var(--accent-hover);
+  --primary-light: var(--accent-soft);
+  --primary-glow: var(--accent-glow);
+  --success-light: var(--success-soft);
+  --warning-light: var(--warning-soft);
+  --danger-light: var(--danger-soft);
+  --streak: var(--accent);
+  --streak-light: var(--accent-soft);
+  --hero-gradient: linear-gradient(145deg, color-mix(in srgb, var(--accent) 84%, #181c28) 0%, var(--accent) 100%);
+  --rank-beginner: var(--success);
+  --rank-warrior: var(--warning);
+  --rank-master: var(--accent);
+  --shadow: var(--shadow-card);
+  --shadow-lg: var(--shadow-float);
+  --radius: var(--r-card);
+  --radius-sm: var(--r-button);
+  --radius-xs: var(--r-input);
+}
+
+/* --- Matching Light Theme --- */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f4f5f8;
+  --surface: #ffffff;
+  --surface-2: #eaedf4;
+  --border: rgba(20, 22, 29, 0.07);
+  --border-strong: rgba(20, 22, 29, 0.14);
+  --backdrop: rgba(20, 22, 29, 0.44);
+  --topbar-bg: rgba(244, 245, 248, 0.9);
+  --floating-bar-bg: rgba(255, 255, 255, 0.96);
+
+  --text: #14161d;
+  --text-muted: #586075;
+
+  --accent-soft: rgba(47, 107, 255, 0.14);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-hi: color-mix(in srgb, var(--accent) 92%, #000000);
+  --accent-border: color-mix(in srgb, var(--accent) 26%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 22%, transparent);
+
+  --success-soft: rgba(34, 197, 94, 0.14);
+  --warning-soft: rgba(245, 158, 11, 0.15);
+  --danger-soft: rgba(239, 68, 68, 0.13);
+  --danger-border: rgba(239, 68, 68, 0.28);
+
+  /* Soft Consistent Stat Card Tints (Light — WCAG AA readable) */
+  --tint-blue-bg: linear-gradient(145deg, rgba(47, 107, 255, 0.13) 0%, #ffffff 100%);
+  --tint-blue-fg: #1d4ed8;
+  --tint-green-bg: linear-gradient(145deg, rgba(34, 197, 94, 0.14) 0%, #ffffff 100%);
+  --tint-green-fg: #15803d;
+  --tint-amber-bg: linear-gradient(145deg, rgba(245, 158, 11, 0.15) 0%, #ffffff 100%);
+  --tint-amber-fg: #b45309;
+  --tint-red-bg: linear-gradient(145deg, rgba(239, 68, 68, 0.13) 0%, #ffffff 100%);
+  --tint-red-fg: #b91c1c;
+  --tint-purple-bg: linear-gradient(145deg, rgba(139, 92, 246, 0.13) 0%, #ffffff 100%);
+  --tint-purple-fg: #6d28d9;
+  --tint-cyan-bg: linear-gradient(145deg, rgba(6, 182, 212, 0.14) 0%, #ffffff 100%);
+  --tint-cyan-fg: #0369a1;
+
+  --shadow-card: 0 8px 24px rgba(20, 22, 29, 0.08);
+  --shadow-float: 0 12px 32px rgba(20, 22, 29, 0.14);
+  --shadow-sm: 0 2px 10px rgba(20, 22, 29, 0.05);
+
+  --chart-grid: rgba(20, 22, 29, 0.08);
+  --chart-track: #eaedf4;
+
+  /* Rebind Legacy Aliases for Light Mode */
+  --bg-card: var(--surface);
+  --bg-card-hover: var(--surface-2);
+  --bg-elevated: var(--surface-2);
+  --bg-sidebar: var(--surface);
+  --text-secondary: var(--text-muted);
+  --border-light: var(--border);
+  --primary-light: var(--accent-soft);
+  --primary-glow: var(--accent-glow);
+  --success-light: var(--success-soft);
+  --warning-light: var(--warning-soft);
+  --danger-light: var(--danger-soft);
+  --streak-light: var(--accent-soft);
+  --shadow: var(--shadow-card);
+  --shadow-lg: var(--shadow-float);
+}
+
+/* --- Reduced Motion Support (Global) --- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

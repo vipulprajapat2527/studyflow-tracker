@@ -10532,7 +10532,7 @@ const renderSteps = (() => {
       <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
         <polygon points="32,4 56,16 56,42 32,60 8,42 8,16" fill="${fill}" fill-opacity="0.22" stroke="${stroke}" stroke-width="2.5"/>
         <circle cx="32" cy="31" r="18" fill="${fill}" fill-opacity="${unlocked ? "0.9" : "0.35"}"/>
-        <text x="32" y="36" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="800" font-family="Plus Jakarta Sans, sans-serif">${escapeHtml(label)}</text>
+        <text x="32" y="36" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="800" font-family="Nunito, system-ui, sans-serif">${escapeHtml(label)}</text>
       </svg>
     `;
   }

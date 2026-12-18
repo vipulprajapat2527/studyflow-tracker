@@ -7,13 +7,9 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no,viewport-fit=cover"
     />
     <title>MeShine — Smart Study Tracker</title>
+    <meta name="color-scheme" content="dark light" />
     <link rel="icon" type="image/png" href="favicon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="css/theme.css" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="css/stepTracker.css" />
     <link rel="stylesheet" href="css/sleepAlarm.css" />
@@ -31,7 +27,7 @@
       <aside class="sidebar" id="sidebar">
         <div class="sidebar__brand">
           <div class="sidebar__logo bg-transparent" style="background: transparent; box-shadow: none;">
-            <img src="/logo.png" alt="MeShine Logo" style="width: 100%; height: 100%; object-fit: contain;" />
+            <img src="logo.png" alt="MeShine Logo" style="width: 100%; height: 100%; object-fit: contain;" />
           </div>
           <div>
             <span class="sidebar__name">MeShine</span>
@@ -45,19 +41,19 @@
             data-module="study"
             data-view="dashboard"
           >
-            <span class="nav-icon">📊</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
             <span class="nav-label">Dashboard</span>
           </button>
           <button class="nav-item" data-module="study" data-view="study">
-            <span class="nav-icon">⏱️</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
             <span class="nav-label">Study Session</span>
           </button>
           <button class="nav-item" data-module="study" data-view="analytics">
-            <span class="nav-icon">📈</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
             <span class="nav-label">Analytics</span>
           </button>
           <button class="nav-item" data-module="study" data-view="achievements">
-            <span class="nav-icon">🏅</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg></span>
             <span class="nav-label">Badges</span>
           </button>
 
@@ -67,11 +63,11 @@
             data-module="habit"
             data-view="habits-dashboard"
           >
-            <span class="nav-icon">🔁</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg></span>
             <span class="nav-label">Dashboard</span>
           </button>
           <button class="nav-item" data-module="habit" data-view="habits-grid">
-            <span class="nav-icon">📅</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
             <span class="nav-label">Monthly Grid</span>
           </button>
           <button
@@ -79,7 +75,7 @@
             data-module="habit"
             data-view="habits-analytics"
           >
-            <span class="nav-icon">📊</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
             <span class="nav-label">Analytics</span>
           </button>
 
@@ -89,15 +85,15 @@
             data-module="goal"
             data-view="goals-dashboard"
           >
-            <span class="nav-icon">🎯</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span>
             <span class="nav-label">Active Goals</span>
           </button>
           <button class="nav-item" data-module="goal" data-view="goals-roadmap">
-            <span class="nav-icon">🗺️</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 8.2c0 7.3-8 11.8-8 11.8z"/><circle cx="12" cy="10" r="3"/></svg></span>
             <span class="nav-label">Roadmap</span>
           </button>
           <button class="nav-item" data-module="goal" data-view="goals-vision">
-            <span class="nav-icon">✨</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
             <span class="nav-label">Vision Board</span>
           </button>
 
@@ -107,7 +103,7 @@
             data-module="expense"
             data-view="expense-dashboard"
           >
-            <span class="nav-icon">💳</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
             <span class="nav-label">Dashboard</span>
           </button>
           <button
@@ -115,7 +111,7 @@
             data-module="expense"
             data-view="expense-records"
           >
-            <span class="nav-icon">🧾</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
             <span class="nav-label">Records</span>
           </button>
           <button
@@ -123,7 +119,7 @@
             data-module="expense"
             data-view="expense-analytics"
           >
-            <span class="nav-icon">📊</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg></span>
             <span class="nav-label">Analytics</span>
           </button>
 
@@ -133,7 +129,7 @@
             data-module="workout"
             data-view="workout-dashboard"
           >
-            <span class="nav-icon">🏋️</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14M18 5v14M2 9h4M18 9h4M2 15h4M18 15h4M6 12h12"/></svg></span>
             <span class="nav-label">Dashboard</span>
           </button>
           <button
@@ -141,7 +137,7 @@
             data-module="workout"
             data-view="workout-routines"
           >
-            <span class="nav-icon">📋</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
             <span class="nav-label">Routines & PRs</span>
           </button>
           <button
@@ -149,7 +145,7 @@
             data-module="workout"
             data-view="workout-analytics"
           >
-            <span class="nav-icon">📈</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg></span>
             <span class="nav-label">Analytics</span>
           </button>
 
@@ -159,11 +155,11 @@
             data-module="sleep"
             data-view="sleep-dashboard"
           >
-            <span class="nav-icon">🌙</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
             <span class="nav-label">Dashboard</span>
           </button>
           <button class="nav-item" data-module="sleep" data-view="sleep-log">
-            <span class="nav-icon">🛌</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
             <span class="nav-label">Sleep Log</span>
           </button>
           <button
@@ -171,7 +167,7 @@
             data-module="sleep"
             data-view="sleep-analytics"
           >
-            <span class="nav-icon">📊</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
             <span class="nav-label">Analytics</span>
           </button>
 
@@ -181,11 +177,11 @@
             data-module="water"
             data-view="water-dashboard"
           >
-            <span class="nav-icon">💧</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg></span>
             <span class="nav-label">Dashboard</span>
           </button>
           <button class="nav-item" data-module="water" data-view="water-logs">
-            <span class="nav-icon">📋</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
             <span class="nav-label">Logs</span>
           </button>
           <button
@@ -193,7 +189,7 @@
             data-module="water"
             data-view="water-analytics"
           >
-            <span class="nav-icon">📈</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
             <span class="nav-label">Analytics</span>
           </button>
 
@@ -203,11 +199,11 @@
             data-module="step"
             data-view="step-dashboard"
           >
-            <span class="nav-icon">👟</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg></span>
             <span class="nav-label">Dashboard</span>
           </button>
           <button class="nav-item" data-module="step" data-view="step-calendar">
-            <span class="nav-icon">📅</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
             <span class="nav-label">Calendar</span>
           </button>
           <button
@@ -215,13 +211,13 @@
             data-module="step"
             data-view="step-analytics"
           >
-            <span class="nav-icon">📊</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
             <span class="nav-label">Analytics</span>
           </button>
 
           <!-- Settings Button (Visible in all modules) -->
           <button class="nav-item" data-module="all" data-view="settings">
-            <span class="nav-icon">⚙️</span>
+            <span class="nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
             <span class="nav-label">Settings</span>
           </button>
         </nav>
@@ -691,7 +687,7 @@
                 align-items: center;
               "
             >
-              <span style="font-size: 12px; align-self: center; color: #aaa"
+              <span style="font-size: 12px; align-self: center; color: var(--text-muted); font-weight: 700;"
                 >Theme:</span
               >
               <button
@@ -876,50 +872,46 @@
             <div
               class="card"
               data-module="all"
-              style="margin-top: 1rem; padding: 1.5rem"
             >
-              <h3 style="margin-bottom: 0.25rem">Switch Productivity System</h3>
+              <h3 class="card__title" style="margin-bottom: 0.25rem">Switch Productivity System</h3>
               <p
-                style="
-                  color: var(--text-secondary);
-                  font-size: 0.9rem;
-                  margin-bottom: 1rem;
-                "
+                class="section-subtitle"
+                style="margin-bottom: 1rem;"
               >
                 Select a system to switch active workspace and navigation:
               </p>
 
               <div class="system-switcher-grid" id="systemSwitcherGrid">
                 <div class="system-card active" data-app-module="study">
-                  <span class="system-card__icon">📚</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
                   <span class="system-card__title">Study Tracker</span>
                 </div>
                 <div class="system-card" data-app-module="habit">
-                  <span class="system-card__icon">🔁</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg></span>
                   <span class="system-card__title">Habit Tracker</span>
                 </div>
                 <div class="system-card" data-app-module="goal">
-                  <span class="system-card__icon">🎯</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span>
                   <span class="system-card__title">Goal Tracker</span>
                 </div>
                 <div class="system-card" data-app-module="expense">
-                  <span class="system-card__icon">💳</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
                   <span class="system-card__title">Expense Tracker</span>
                 </div>
                 <div class="system-card" data-app-module="workout">
-                  <span class="system-card__icon">🏋️</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14M18 5v14M2 9h4M18 9h4M2 15h4M18 15h4M6 12h12"/></svg></span>
                   <span class="system-card__title">Workout Tracker</span>
                 </div>
                 <div class="system-card" data-app-module="sleep">
-                  <span class="system-card__icon">🌙</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
                   <span class="system-card__title">Sleep Tracker</span>
                 </div>
                 <div class="system-card" data-app-module="water">
-                  <span class="system-card__icon">💧</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg></span>
                   <span class="system-card__title">Water Tracker</span>
                 </div>
                 <div class="system-card" data-app-module="step">
-                  <span class="system-card__icon">👟</span>
+                  <span class="system-card__icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg></span>
                   <span class="system-card__title">Step Tracker</span>
                 </div>
               </div>
@@ -1041,16 +1033,12 @@
               <h2 class="section-title">Habit Dashboard</h2>
               <div
                 style="
-                  background: linear-gradient(
-                    135deg,
-                    var(--bg-card),
-                    var(--primary-light)
-                  );
-                  padding: 24px;
-                  border-radius: var(--radius);
-                  box-shadow: var(--shadow);
-                  margin-top: 1rem;
-                  border: 1px solid var(--border-light);
+                  background: var(--surface);
+                  padding: var(--space-6);
+                  border-radius: var(--r-card);
+                  box-shadow: var(--shadow-card);
+                  margin-top: var(--space-4);
+                  border: 1px solid var(--border);
                   text-align: center;
                 "
               >
@@ -1058,12 +1046,11 @@
                   id="hb-daily-quote"
                   style="
                     margin: 0;
-                    font-size: 1.3rem;
+                    font-family: var(--font-heading);
+                    font-size: 1.2rem;
                     font-weight: 800;
-                    font-style: italic;
                     color: var(--text);
                     line-height: 1.4;
-                    letter-spacing: -0.5px;
                   "
                 >
                   "Success is the sum of small efforts, repeated day in and day
@@ -1219,8 +1206,10 @@
                     <div
                       id="hb-circular-val"
                       style="
-                        font-size: 1.5rem;
-                        font-weight: 700;
+                        font-family: var(--font-heading);
+                        font-size: 1.65rem;
+                        font-weight: 900;
+                        font-variant-numeric: tabular-nums;
                         color: var(--text);
                       "
                     >
@@ -1262,7 +1251,8 @@
               left: 0;
               width: 100vw;
               height: 100vh;
-              background: rgba(0, 0, 0, 0.6);
+              background: var(--backdrop);
+              backdrop-filter: blur(6px);
               display: none;
               align-items: center;
               justify-content: center;
@@ -1271,7 +1261,7 @@
           >
             <div
               class="card"
-              style="width: 90%; max-width: 400px; box-shadow: var(--shadow-lg)"
+              style="width: 90%; max-width: 400px; border-radius: var(--r-sheet); box-shadow: var(--shadow-float)"
             >
               <h3 class="card__title" style="margin-bottom: 1rem">
                 Create New Habit
@@ -1702,12 +1692,7 @@
                 <select
                   id="gl-roadmap-select"
                   class="input"
-                  style="
-                    width: 100%;
-                    background: var(--bg);
-                    color: var(--text);
-                    border: 1px solid var(--border);
-                  "
+                  style="width: 100%;"
                   onchange="glRenderRoadmap()"
                 ></select>
               </div>
@@ -1766,8 +1751,10 @@
                   <div
                     id="gl-stat-completed"
                     style="
-                      font-size: 2rem;
-                      font-weight: 800;
+                      font-family: var(--font-heading);
+                      font-size: 2.25rem;
+                      font-weight: 900;
+                      font-variant-numeric: tabular-nums;
                       color: var(--success);
                     "
                   >
@@ -1775,9 +1762,12 @@
                   </div>
                   <div
                     style="
-                      font-size: 0.8rem;
+                      font-family: var(--font-heading);
+                      font-size: 0.78rem;
+                      font-weight: 800;
                       color: var(--text-muted);
                       text-transform: uppercase;
+                      letter-spacing: 0.45px;
                     "
                   >
                     Completed
@@ -1793,18 +1783,23 @@
                   <div
                     id="gl-stat-active"
                     style="
-                      font-size: 2rem;
-                      font-weight: 800;
-                      color: var(--primary);
+                      font-family: var(--font-heading);
+                      font-size: 2.25rem;
+                      font-weight: 900;
+                      font-variant-numeric: tabular-nums;
+                      color: var(--accent);
                     "
                   >
                     0
                   </div>
                   <div
                     style="
-                      font-size: 0.8rem;
+                      font-family: var(--font-heading);
+                      font-size: 0.78rem;
+                      font-weight: 800;
                       color: var(--text-muted);
                       text-transform: uppercase;
+                      letter-spacing: 0.45px;
                     "
                   >
                     Active
@@ -1849,7 +1844,8 @@
               left: 0;
               width: 100vw;
               height: 100vh;
-              background: rgba(0, 0, 0, 0.6);
+              background: var(--backdrop);
+              backdrop-filter: blur(6px);
               display: none;
               align-items: center;
               justify-content: center;
@@ -1858,7 +1854,7 @@
           >
             <div
               class="card"
-              style="width: 90%; max-width: 400px; box-shadow: var(--shadow-lg)"
+              style="width: 90%; max-width: 400px; border-radius: var(--r-sheet); box-shadow: var(--shadow-float)"
             >
               <h3 class="card__title" style="margin-bottom: 1rem">
                 Create New Goal
@@ -2170,13 +2166,7 @@
                 <select
                   id="ex-currency-select"
                   class="input"
-                  style="
-                    background: var(--bg-card);
-                    color: var(--text);
-                    border: 1px solid var(--border);
-                    padding: 6px 12px;
-                    border-radius: var(--radius-sm);
-                  "
+                  style="min-width: 120px;"
                   onchange="exChangeCurrency()"
                 >
                   <option value="$">USD ($)</option>
@@ -2264,8 +2254,10 @@
                     <span
                       id="ex-donut-center"
                       style="
-                        font-weight: 700;
-                        font-size: 1.1rem;
+                        font-family: var(--font-heading);
+                        font-weight: 900;
+                        font-variant-numeric: tabular-nums;
+                        font-size: 1.2rem;
                         color: var(--text);
                       "
                       >₹0</span
@@ -2357,7 +2349,8 @@
               left: 0;
               width: 100vw;
               height: 100vh;
-              background: rgba(0, 0, 0, 0.6);
+              background: var(--backdrop);
+              backdrop-filter: blur(6px);
               display: none;
               align-items: center;
               justify-content: center;
@@ -2366,7 +2359,7 @@
           >
             <div
               class="card"
-              style="width: 90%; max-width: 400px; box-shadow: var(--shadow-lg)"
+              style="width: 90%; max-width: 400px; border-radius: var(--r-sheet); box-shadow: var(--shadow-float)"
             >
               <h3 class="card__title" style="margin-bottom: 1rem">
                 Add Record
@@ -5030,12 +5023,12 @@
                       <circle cx="110" cy="110" r="82"></circle>
                     </clipPath>
                     <linearGradient id="wtWaterRingGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stop-color="#2563eb"></stop>
-                      <stop offset="100%" stop-color="#38bdf8"></stop>
+                      <stop offset="0%" stop-color="var(--accent)"></stop>
+                      <stop offset="100%" stop-color="var(--accent-hi)"></stop>
                     </linearGradient>
                     <linearGradient id="wtWaterFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"></stop>
-                      <stop offset="100%" stop-color="#2563eb" stop-opacity="0.52"></stop>
+                      <stop offset="0%" stop-color="var(--accent-hi)" stop-opacity="0.34"></stop>
+                      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.52"></stop>
                     </linearGradient>
                   </defs>
                   <!-- Outer Track -->
@@ -5735,12 +5728,12 @@
                   <svg class="st-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
                     <defs>
                       <linearGradient id="stRingGradCrimson" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#e11d48" />
-                        <stop offset="100%" stop-color="#fb7185" />
+                        <stop offset="0%" stop-color="var(--accent)" />
+                        <stop offset="100%" stop-color="var(--accent-hi)" />
                       </linearGradient>
                       <linearGradient id="stRingGradGreen" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#059669" />
-                        <stop offset="100%" stop-color="#34d399" />
+                        <stop offset="0%" stop-color="var(--success)" />
+                        <stop offset="100%" stop-color="#4ade80" />
                       </linearGradient>
                     </defs>
                     <circle class="st-ring-track" cx="110" cy="110" r="95" />
@@ -6194,7 +6187,7 @@
 
                 <!-- Danger Zone -->
                 <div class="st-card st-danger-card">
-                  <h3 class="st-card__title" style="color: #fca5a5">Danger Zone</h3>
+                  <h3 class="st-card__title" style="color: var(--danger)">Danger Zone</h3>
                   <p class="st-card__sub" style="margin-bottom: 12px">
                     Permanently deletes all saved web &amp; native step history, weight logs, and resets the widget.
                   </p>

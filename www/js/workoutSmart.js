@@ -290,22 +290,24 @@
         align-items: center;
         gap: 5px;
         margin-top: 4px;
-        padding: 6px 12px;
-        background: rgba(225, 29, 72, 0.12);
-        border: 1px solid rgba(225, 29, 72, 0.35);
-        color: #f43f5e;
-        border-radius: 9999px;
-        font-size: 0.75rem;
-        font-weight: 700;
+        padding: 6px 14px;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        color: var(--accent);
+        border-radius: var(--r-chip, 999px);
+        font-family: var(--font-heading);
+        font-size: 12px;
+        font-weight: 800;
+        text-transform: uppercase;
         cursor: pointer;
         min-height: 44px;
         transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease;
         text-align: left;
       }
       .workout-overload-chip:hover {
-        background: rgba(225, 29, 72, 0.22);
-        border-color: #f43f5e;
-        transform: translateY(-1px);
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
       }
       .workout-overload-chip:active {
         transform: scale(0.97);
@@ -337,7 +339,7 @@
       .workout-smart-modal-overlay {
         position: fixed;
         inset: 0;
-        background: rgba(0, 0, 0, 0.75);
+        background: var(--backdrop, rgba(0, 0, 0, 0.68));
         backdrop-filter: blur(4px);
         -webkit-backdrop-filter: blur(4px);
         z-index: 1000010;
@@ -353,16 +355,16 @@
         pointer-events: auto;
       }
       .workout-smart-sheet {
-        background: var(--bg-card, #131a2a);
-        border: 1px solid var(--border, #1e293b);
+        background: var(--surface, #2a2e3a);
+        border: 1px solid var(--border);
         border-bottom: none;
-        border-radius: 20px 20px 0 0;
+        border-radius: var(--r-sheet, 28px) var(--r-sheet, 28px) 0 0;
         width: 100%;
         max-width: 540px;
         max-height: 88vh;
         overflow-y: auto;
         padding: 1.25rem 1.25rem 2rem;
-        box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+        box-shadow: var(--shadow-float);
         transform: translateY(100%);
         transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
         display: flex;
@@ -374,8 +376,8 @@
       }
       .workout-smart-sheet-center {
         align-self: center;
-        border-radius: 20px;
-        border-bottom: 1px solid var(--border, #1e293b);
+        border-radius: var(--r-sheet, 28px);
+        border-bottom: 1px solid var(--border);
         margin: auto;
         max-height: 90vh;
         transform: scale(0.95);
@@ -409,11 +411,11 @@
       }
       .workout-smart-modal-overlay :where(button, input, select):focus-visible,
       .muscle-path:focus-visible {
-        outline: 2px solid #f43f5e;
+        outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
       .workout-switch input:focus-visible + .workout-slider {
-        outline: 2px solid #f43f5e;
+        outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
       .workout-smart-modal-overlay button,
@@ -487,23 +489,25 @@
       }
       .workout-pref-chip {
         min-height: 44px;
-        padding: 0 14px;
+        padding: 0 16px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        background: var(--bg, #0b0f19);
-        border: 1px solid var(--border, #1e293b);
-        color: var(--text-secondary, #94a3b8);
-        border-radius: var(--radius-xs, 8px);
-        font-size: 0.875rem;
-        font-weight: 600;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        border-radius: var(--r-chip, 999px);
+        font-family: var(--font-heading);
+        font-size: 13px;
+        font-weight: 800;
+        text-transform: uppercase;
         cursor: pointer;
         transition: all 0.2s ease;
       }
       .workout-pref-chip.active {
-        background: rgba(225, 29, 72, 0.15);
-        border-color: #f43f5e;
-        color: #f43f5e;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
       }
 
       /* Switch Component (44px accessible tap hit area) */
@@ -545,7 +549,7 @@
         border-radius: 50%;
       }
       input:checked + .workout-slider {
-        background-color: #e11d48;
+        background-color: var(--accent);
       }
       input:checked + .workout-slider:before {
         transform: translateX(20px);
@@ -566,7 +570,8 @@
         transition: border-color 0.2s;
       }
       .workout-plate-weight-input:focus {
-        border-color: #f43f5e;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
       }
       .workout-plate-result-box {
         background: var(--bg, #0b0f19);
@@ -750,22 +755,24 @@
       }
       .workout-muscle-pill {
         min-height: 44px;
-        padding: 0 10px;
+        padding: 0 14px;
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        background: var(--bg, #0b0f19);
-        border: 1px solid var(--border, #1e293b);
-        border-radius: var(--radius-xs, 8px);
-        color: var(--text, #f8fafc);
-        font-size: 0.8125rem;
-        font-weight: 600;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--r-chip, 999px);
+        color: var(--text);
+        font-family: var(--font-heading);
+        font-size: 13px;
+        font-weight: 800;
         cursor: pointer;
         transition: border-color 0.2s ease, background 0.2s ease;
       }
       .workout-muscle-pill.selected {
-        border-color: #f43f5e;
-        background: rgba(225, 29, 72, 0.12);
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #ffffff;
       }
 
       .workout-recovery-info-box {
@@ -1580,7 +1587,7 @@
       else ctx.rect(60, 50, 46, 46);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
-      ctx.font = "800 22px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.font = "800 22px 'Nunito', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("M", 83, 81);
       ctx.textAlign = "left";
@@ -1588,16 +1595,16 @@
     ctx.restore();
 
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "800 22px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.font = "800 22px 'Nunito', system-ui, sans-serif";
     ctx.fillText("MeShine", 118, 71);
 
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "600 14px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.font = "600 14px 'Nunito', system-ui, sans-serif";
     ctx.fillText("One App. Every Goal.", 118, 92);
 
     // 3. Title & Date Range (IST)
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "800 34px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.font = "800 34px 'Nunito', system-ui, sans-serif";
     ctx.fillText("WEEKLY WORKOUT REPORT", 60, 150);
 
     const fmtISTMonthDay = (d) =>
@@ -1609,7 +1616,7 @@
       : `${fmtISTMonthDay(stats.range.start)} – ${fmtISTMonthDay(stats.range.end)}, ${startYearIST}`;
 
     ctx.fillStyle = "#f43f5e";
-    ctx.font = "700 18px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.font = "700 18px 'Nunito', system-ui, sans-serif";
     ctx.fillText(dateRangeStr, 60, 186);
 
     // 4. Empty State check
@@ -1624,18 +1631,18 @@
       ctx.stroke();
 
       ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 24px 'Plus Jakarta Sans', sans-serif";
+      ctx.font = "bold 24px 'Nunito', system-ui, sans-serif";
       ctx.textAlign = "center";
       const emptyLabel = stats.weekOffset === -1 ? "No Workouts Logged Last Week" : "No Workouts Logged This Week";
       ctx.fillText(emptyLabel, W / 2, 420);
 
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "16px 'Plus Jakarta Sans', sans-serif";
+      ctx.font = "16px 'Nunito', system-ui, sans-serif";
       ctx.fillText("Log a workout to generate your weekly summary card!", W / 2, 460);
       ctx.textAlign = "left";
 
       ctx.fillStyle = "#64748b";
-      ctx.font = "600 14px 'Plus Jakarta Sans', sans-serif";
+      ctx.font = "600 14px 'Nunito', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("MeShine • One App. Every Goal.", W / 2, 1025);
       ctx.textAlign = "left";
@@ -1685,12 +1692,12 @@
 
       // Label
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "700 12px 'Plus Jakarta Sans', sans-serif";
+      ctx.font = "700 12px 'Nunito', system-ui, sans-serif";
       ctx.fillText(c.label, x + 18, y + 34);
 
       // Value (fit safely inside card)
       ctx.fillStyle = "#ffffff";
-      ctx.font = "800 24px 'Plus Jakarta Sans', sans-serif";
+      ctx.font = "800 24px 'Nunito', system-ui, sans-serif";
       const fittedVal = truncateCanvasText(ctx, c.val, cardW - 36);
       ctx.fillText(fittedVal, x + 18, y + 78);
 
@@ -1713,14 +1720,14 @@
     ctx.stroke();
 
     ctx.fillStyle = "#f43f5e";
-    ctx.font = "800 13px 'Plus Jakarta Sans', sans-serif";
+    ctx.font = "800 13px 'Nunito', system-ui, sans-serif";
     ctx.fillText("TOP EXERCISE OF THE WEEK", 84, topY + 32);
 
     const topVolDisplay = unit === "lb" ? Math.round(stats.topExVolume * 2.20462) : Math.round(stats.topExVolume);
     const topSubText = stats.topExVolume > 0 ? ` (${topVolDisplay.toLocaleString()} ${unit} volume)` : "";
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 22px 'Plus Jakarta Sans', sans-serif";
+    ctx.font = "800 22px 'Nunito', system-ui, sans-serif";
     const truncatedTop = truncateCanvasText(ctx, `${stats.topExercise}${topSubText}`, W - 168);
     ctx.fillText(truncatedTop, 84, topY + 68);
 
@@ -1736,7 +1743,7 @@
     ctx.stroke();
 
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "700 13px 'Plus Jakarta Sans', sans-serif";
+    ctx.font = "700 13px 'Nunito', system-ui, sans-serif";
     ctx.fillText("WEEKLY WORKOUT CONSISTENCY", 84, dotRowY + 34);
 
     const dayNames = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
@@ -1761,20 +1768,20 @@
 
       // Checkmark or dot
       ctx.fillStyle = isActive ? "#ffffff" : "#64748b";
-      ctx.font = "bold 14px 'Plus Jakarta Sans', sans-serif";
+      ctx.font = "bold 14px 'Nunito', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(isActive ? "✓" : "•", cx, circleY + 5);
 
       // Label below
       ctx.fillStyle = isActive ? "#f8fafc" : "#64748b";
-      ctx.font = "700 11px 'Plus Jakarta Sans', sans-serif";
+      ctx.font = "700 11px 'Nunito', system-ui, sans-serif";
       ctx.fillText(dName, cx, circleY + 36);
       ctx.textAlign = "left";
     });
 
     // 8. Footer Brand
     ctx.fillStyle = "#64748b";
-    ctx.font = "600 14px 'Plus Jakarta Sans', sans-serif";
+    ctx.font = "600 14px 'Nunito', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("MeShine • One App. Every Goal.", W / 2, 1025);
     ctx.textAlign = "left";
