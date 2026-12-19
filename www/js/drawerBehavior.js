@@ -5,7 +5,7 @@
  * - Single full-screen semi-transparent backdrop above page content & below drawer
  * - Tap/click outside on backdrop closes drawer (pointerdown + click, stops pass-through)
  * - Tap inside drawer stays open; menu item navigation closes drawer
- * - Android Back button / gesture closes drawer first (Capacitor App backButton + fallback)
+ * - Android Back button / gesture is handled centrally via MeShineNav overlay stack
  * - Escape key closes drawer on web
  * - Body scroll lock while open, cleanly restored on close
  * - Preserves existing open / active / sidebar-open class names and swipe behavior
@@ -13,18 +13,6 @@
  */
 (function (global) {
   "use strict";
-
-  let tokenCounter = 0;
-
-  function getCapacitorAppPlugin() {
-    try {
-      const cap = global.Capacitor;
-      if (cap && cap.Plugins && cap.Plugins.App && typeof cap.Plugins.App.addListener === "function") {
-        return cap.Plugins.App;
-      }
-    } catch (_) {}
-    return null;
-  }
 
   function ensureSingleBackdrop(backdropId, backdropClass) {
     const existing = document.getElementById(backdropId);
@@ -79,9 +67,6 @@
     let isOpenState = false;
     let isMutatingInternally = false;
     let openListenersAttached = false;
-    let capBackHandle = null;
-    let capBackDisposed = false;
-    let historyToken = null;
     let ghostClickTimer = null;
     let ghostClickHandler = null;
     let ghostPointerResetHandler = null;
@@ -187,30 +172,6 @@
       }
     }
 
-    function onDomBackButton(e) {
-      if (!isOpenState) return;
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    }
-
-    function onPopState() {
-      if (!isOpenState) return;
-      historyToken = null;
-      close({ fromPopState: true });
-    }
-
-    function removeCapacitorBackListener() {
-      capBackDisposed = true;
-      const handle = capBackHandle;
-      capBackHandle = null;
-      if (handle && typeof handle.remove === "function") {
-        try {
-          handle.remove();
-        } catch (_) {}
-      }
-    }
-
     function attachOpenListeners() {
       if (openListenersAttached) return;
       openListenersAttached = true;
@@ -224,52 +185,12 @@
       backdrop.addEventListener("touchmove", onBackdropTouchMove, { passive: false });
 
       document.addEventListener("keydown", onDocumentKeyDown, true);
-      document.addEventListener("backbutton", onDomBackButton, false);
 
-      // Android Back button via Capacitor App plugin (when available)
-      const appPlugin = getCapacitorAppPlugin();
-      if (appPlugin) {
-        capBackDisposed = false;
-        try {
-          const maybeHandle = appPlugin.addListener("backButton", () => {
-            if (isOpenState) {
-              close();
-            }
-          });
-          if (maybeHandle && typeof maybeHandle.then === "function") {
-            maybeHandle
-              .then((resolvedHandle) => {
-                if (capBackDisposed) {
-                  if (resolvedHandle && typeof resolvedHandle.remove === "function") {
-                    resolvedHandle.remove();
-                  }
-                } else {
-                  capBackHandle = resolvedHandle;
-                }
-              })
-              .catch(() => {});
-          } else if (maybeHandle && typeof maybeHandle.remove === "function") {
-            capBackHandle = maybeHandle;
-          }
-        } catch (_) {}
-      } else {
-        // Fallback for Android WebView without @capacitor/app and web browsers
-        try {
-          tokenCounter += 1;
-          const token = "drawer-" + tokenCounter;
-          const baseState =
-            global.history && global.history.state && typeof global.history.state === "object"
-              ? global.history.state
-              : {};
-          global.history.pushState(
-            Object.assign({}, baseState, { __meshiDrawerToken: token }),
-            ""
-          );
-          historyToken = token;
-          global.addEventListener("popstate", onPopState);
-        } catch (_) {
-          historyToken = null;
-        }
+      // Register sidebar with the single central MeShineNav overlay stack
+      if (global.MeShineNav && typeof global.MeShineNav.registerOverlay === "function") {
+        global.MeShineNav.registerOverlay("sidebar", () => close(), {
+          isAlive: () => isOpenState,
+        });
       }
     }
 
@@ -286,10 +207,10 @@
       backdrop.removeEventListener("touchmove", onBackdropTouchMove);
 
       document.removeEventListener("keydown", onDocumentKeyDown, true);
-      document.removeEventListener("backbutton", onDomBackButton, false);
-      global.removeEventListener("popstate", onPopState);
 
-      removeCapacitorBackListener();
+      if (global.MeShineNav && typeof global.MeShineNav.unregisterOverlay === "function") {
+        global.MeShineNav.unregisterOverlay("sidebar");
+      }
     }
 
     function applyOpenDOM() {
@@ -342,30 +263,12 @@
       if (onOpen) onOpen();
     }
 
-    function close(closeOpts) {
-      const fromPopState = !!(closeOpts && closeOpts.fromPopState);
+    function close() {
       const wasOpen = isOpenState;
       isOpenState = false;
 
       detachOpenListeners();
       applyClosedDOM();
-
-      // Pop our synthetic history entry only if we created it and user didn't already press Back
-      if (historyToken) {
-        const tokenToPop = historyToken;
-        historyToken = null;
-        if (!fromPopState) {
-          try {
-            if (
-              global.history &&
-              global.history.state &&
-              global.history.state.__meshiDrawerToken === tokenToPop
-            ) {
-              global.history.back();
-            }
-          } catch (_) {}
-        }
-      }
 
       if (wasOpen && onClose) onClose();
     }

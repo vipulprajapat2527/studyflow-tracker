@@ -1261,6 +1261,18 @@
     if (!activeSmartModalStack.some((item) => item.modal === modal)) {
       activeSmartModalStack.push({ modal, invoker, closeFn });
     }
+    if (window.MeShineNav && typeof window.MeShineNav.registerOverlay === "function") {
+      const overlayId = "smart:" + (modal.id || "modal");
+      window.MeShineNav.registerOverlay(
+        overlayId,
+        typeof closeFn === "function" ? closeFn : () => closeSmartModalWithFocus(modal),
+        {
+          isAlive: () =>
+            document.body.contains(modal) &&
+            activeSmartModalStack.some((item) => item.modal === modal),
+        }
+      );
+    }
     if (activeSmartModalStack.length === 1) {
       document.addEventListener("keydown", onSmartModalKeydown);
     }
@@ -1274,6 +1286,9 @@
   function closeSmartModalWithFocus(modal) {
     if (!modal) return;
     modal.classList.remove("open");
+    if (window.MeShineNav && typeof window.MeShineNav.unregisterOverlay === "function") {
+      window.MeShineNav.unregisterOverlay("smart:" + (modal.id || "modal"));
+    }
     const idx = activeSmartModalStack.findIndex((item) => item.modal === modal);
     let invoker = null;
     if (idx >= 0) {

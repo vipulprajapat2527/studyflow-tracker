@@ -123,6 +123,9 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scroll-behavior: smooth;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 body {
@@ -132,8 +135,10 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
-  min-height: 100vh;
-  overflow-x: hidden;
+  height: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   transition: background var(--transition), color var(--transition);
 }
 
@@ -146,7 +151,10 @@ button, input, select, textarea { font-family: inherit; }
 /* ===== App Shell ===== */
 .app-shell {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* ===== Sidebar ===== */
@@ -297,15 +305,18 @@ button, input, select, textarea { font-family: inherit; }
   flex: 1;
   margin-left: var(--sidebar-width);
   min-width: 0;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 /* ===== Topbar ===== */
 .topbar {
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex-shrink: 0;
   z-index: 40;
   display: flex;
   align-items: center;
@@ -348,16 +359,19 @@ button, input, select, textarea { font-family: inherit; }
 
 .btn-icon--menu { display: none; }
 
-/* ===== Main Content ===== */
+/* ===== Main Content (Pager Viewport) ===== */
 .main {
-  flex: 1;
-  padding: var(--space-5) var(--page-px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
+  flex: 1 1 0;
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  display: block;
+  gap: 0;
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  min-height: 0;
+  contain: layout paint;
 }
 
 .view {
@@ -366,7 +380,17 @@ button, input, select, textarea { font-family: inherit; }
   gap: var(--space-5);
   animation: viewFadeIn 0.25s ease;
   width: 100%;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-5) var(--page-px) var(--space-8);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: auto;
 }
 
 .view--active { display: flex; }
@@ -1940,14 +1964,20 @@ textarea::placeholder {
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    padding-bottom: calc(var(--mobile-nav-offset) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: 0;
   }
 
   .btn-icon--menu { display: flex; }
 
   .mobile-nav { display: flex; }
 
-  .main { padding: var(--space-4) var(--page-px); }
+  .main { padding: 0; }
+
+  .view {
+    padding: var(--space-4) var(--page-px) calc(var(--mobile-nav-offset) + 24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .footer { display: none; }
 
   .stats-row,
   .stats-row--analytics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
@@ -2019,6 +2049,18 @@ textarea::placeholder {
   }
 }
 
+body.fullscreen-timer-active .main {
+  contain: none !important;
+  overflow: visible !important;
+}
+
+body.fullscreen-timer-active #studyTimerViewport {
+  overflow: visible !important;
+  contain: none !important;
+  width: 100%;
+  max-width: 400px;
+}
+
 /* Full Screen Focus Mode for Both Timers (Pure Minimal Look) */
 body.fullscreen-timer-active .topbar,
 body.fullscreen-timer-active .bottom-nav,
@@ -2027,7 +2069,7 @@ body.fullscreen-timer-active [class*="nav"],
 body.fullscreen-timer-active aside,
 body.fullscreen-timer-active .timer-tabs,
 body.fullscreen-timer-active .topbar__info,
-body.fullscreen-timer-active #view-study > div:not(.timer-panel--active):not(#freeTimerPanel),
+body.fullscreen-timer-active #view-study > div:not(.timer-panel--active):not(#freeTimerPanel):not(.sp-sub-viewport),
 body.fullscreen-timer-active .subjects-container,
 body.fullscreen-timer-active [class*="subject"] {
   display: none !important;
@@ -2060,6 +2102,18 @@ body.fullscreen-timer-active #freeTimerPanel {
 }
 
 /* --- Study Wrapped Card Styling --- */
+@property --wrapped-from {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7C3AED;
+}
+
+@property --wrapped-to {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #C026D3;
+}
+
 .wrapped-card-container {
   display: flex;
   flex-direction: column;
@@ -2069,15 +2123,65 @@ body.fullscreen-timer-active #freeTimerPanel {
 }
 
 .wrapped-card {
+  --wrapped-from: #7C3AED;
+  --wrapped-to: #C026D3;
+  --wrapped-text: #FFFFFF;
+  --wrapped-text-muted: rgba(255, 255, 255, 0.88);
+  --wrapped-box-bg: rgba(255, 255, 255, 0.18);
+  --wrapped-border: rgba(255, 255, 255, 0.22);
+  --wrapped-rank-color: #FFFFFF;
+  --wrapped-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
   width: 100%;
   max-width: 360px;
-  background: var(--hero-gradient);
+  background: linear-gradient(135deg, var(--wrapped-from), var(--wrapped-to));
   border-radius: var(--r-card);
   padding: var(--space-5);
-  color: #ffffff;
+  color: var(--wrapped-text);
+  text-shadow: var(--wrapped-text-shadow);
   box-shadow: var(--shadow-card);
   font-family: var(--font-body);
   box-sizing: border-box;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wrapped-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wrapped-card {
+    transition:
+      --wrapped-from 300ms ease,
+      --wrapped-to 300ms ease,
+      color 300ms ease,
+      transform 150ms ease;
+  }
+
+  .wrapped-card:active {
+    transform: scale(0.98);
+  }
+
+  .wrapped-card .wrapped-tag,
+  .wrapped-card .wrapped-hero,
+  .wrapped-card .stat-box,
+  .wrapped-card .wrapped-badge,
+  .wrapped-card .wrapped-footer,
+  .wrapped-card .wrapped-logo,
+  .wrapped-card .wrapped-hero h2,
+  .wrapped-card .wrapped-hero p,
+  .wrapped-card .stat-box span,
+  .wrapped-card .stat-box small,
+  .wrapped-card .wrapped-badge strong,
+  .wrapped-card .wrapped-footer p {
+    transition:
+      background-color 300ms ease,
+      color 300ms ease,
+      border-color 300ms ease;
+  }
 }
 
 .wrapped-header {
@@ -2091,7 +2195,7 @@ body.fullscreen-timer-active #freeTimerPanel {
   font-family: var(--font-heading);
   font-weight: 900;
   font-size: 18px;
-  color: #ffffff;
+  color: var(--wrapped-text);
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
@@ -2101,15 +2205,15 @@ body.fullscreen-timer-active #freeTimerPanel {
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.18);
+  color: var(--wrapped-text);
+  background: var(--wrapped-box-bg);
   padding: 4px 10px;
   border-radius: var(--r-chip);
 }
 
 .wrapped-hero {
   text-align: center;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--wrapped-box-bg);
   padding: var(--space-4);
   border-radius: var(--r-button);
   margin-bottom: var(--space-3);
@@ -2118,7 +2222,7 @@ body.fullscreen-timer-active #freeTimerPanel {
 .wrapped-hero h2 {
   font-family: var(--font-heading);
   font-size: 36px;
-  color: #ffffff;
+  color: var(--wrapped-text);
   margin: 0;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
@@ -2128,7 +2232,7 @@ body.fullscreen-timer-active #freeTimerPanel {
   margin: 5px 0 0 0;
   font-size: 13px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.88);
+  color: var(--wrapped-text-muted);
 }
 
 .wrapped-stats-grid {
@@ -2140,7 +2244,7 @@ body.fullscreen-timer-active #freeTimerPanel {
 
 .stat-box {
   flex: 1;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--wrapped-box-bg);
   padding: var(--space-3);
   border-radius: var(--r-input);
   text-align: center;
@@ -2152,17 +2256,18 @@ body.fullscreen-timer-active #freeTimerPanel {
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   font-size: 15px;
-  color: #ffffff;
+  color: var(--wrapped-text);
 }
 
 .stat-box small {
   font-size: 11px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--wrapped-text-muted);
 }
 
 .wrapped-badge {
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--wrapped-box-bg);
+  color: var(--wrapped-text);
   padding: var(--space-3);
   border-radius: var(--r-input);
   text-align: center;
@@ -2172,12 +2277,12 @@ body.fullscreen-timer-active #freeTimerPanel {
 }
 
 .wrapped-badge strong {
-  color: #fde047;
+  color: var(--wrapped-rank-color);
 }
 
 .wrapped-footer {
   text-align: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid var(--wrapped-border);
   padding-top: var(--space-3);
 }
 
@@ -2185,7 +2290,7 @@ body.fullscreen-timer-active #freeTimerPanel {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--wrapped-text-muted);
 }
 
 .share-btn {
@@ -2206,28 +2311,6 @@ body.fullscreen-timer-active #freeTimerPanel {
 
 .share-btn:active {
   transform: scale(0.97);
-}
-
-/* Theme Selector UI Styling */
-.theme-selector-container {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  justify-content: center;
-  margin: var(--space-4) 0;
-}
-
-.theme-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 2px solid var(--surface);
-  cursor: pointer;
-  transition: transform var(--transition);
-}
-
-.theme-btn:hover {
-  transform: scale(1.12);
 }
 
 /* --- Syllabus Checklist Design --- */
@@ -3810,6 +3893,14 @@ body.fullscreen-timer-active #freeTimerPanel {
   #view-workout-analytics,
   #workoutActiveScreen,
   #workoutStartBottomSheet,
+  #workoutModalOverlay,
+  #workoutRoutineEditorModal,
+  #workoutCustomExerciseModal,
+  #workoutExerciseDetailModal,
+  #workoutHistoryDetailModal,
+  #workoutLogWeightModal,
+  #workoutMeasurementsModal,
+  #workoutResetDangerModal,
   #workoutExercisePickerModal,
   #workoutDiscardModal,
   #workoutFinishConfirmModal,
@@ -3824,6 +3915,14 @@ body.fullscreen-timer-active #freeTimerPanel {
   #view-workout-analytics,
   #workoutActiveScreen,
   #workoutStartBottomSheet,
+  #workoutModalOverlay,
+  #workoutRoutineEditorModal,
+  #workoutCustomExerciseModal,
+  #workoutExerciseDetailModal,
+  #workoutHistoryDetailModal,
+  #workoutLogWeightModal,
+  #workoutMeasurementsModal,
+  #workoutResetDangerModal,
   #workoutExercisePickerModal,
   #workoutDiscardModal,
   #workoutFinishConfirmModal,
@@ -3841,6 +3940,14 @@ body.fullscreen-timer-active #freeTimerPanel {
   #view-workout-analytics,
   #workoutActiveScreen,
   #workoutStartBottomSheet,
+  #workoutModalOverlay,
+  #workoutRoutineEditorModal,
+  #workoutCustomExerciseModal,
+  #workoutExerciseDetailModal,
+  #workoutHistoryDetailModal,
+  #workoutLogWeightModal,
+  #workoutMeasurementsModal,
+  #workoutResetDangerModal,
   #workoutExercisePickerModal,
   #workoutDiscardModal,
   #workoutFinishConfirmModal,
@@ -7061,24 +7168,17 @@ dialog.wt-confirm-dialog[open] {
 }
 
 /* ===== Study Tracker Home (#view-dashboard) Layout & Overflow Fix ===== */
-body[data-active-module="study"] .main:has(> #view-dashboard.active),
-body:not([data-active-module]) .main:has(> #view-dashboard.view--active) {
-  padding-left: 0;
-  padding-right: 0;
-  padding-bottom: 0;
-}
-
 #view-dashboard {
   width: 100%;
   max-width: 100%;
   min-width: 0;
   margin: 0;
+  padding-top: var(--space-5);
   padding-left: 16px;
   padding-right: 16px;
-  padding-bottom: var(--space-6);
+  padding-bottom: var(--space-8);
   box-sizing: border-box;
   overflow-x: hidden;
-  transform: none;
   gap: 0;
 }
 
@@ -7253,15 +7353,11 @@ body:not([data-active-module]) .main:has(> #view-dashboard.view--active) {
 }
 
 @media (max-width: 768px) {
-  body[data-active-module="study"] .main-wrapper:has(#view-dashboard.active),
-  body:not([data-active-module]) .main-wrapper:has(#view-dashboard.view--active) {
-    padding-bottom: 0;
-  }
-
   #view-dashboard {
+    padding-top: var(--space-4);
     padding-left: 16px;
     padding-right: 16px;
-    padding-bottom: calc(var(--mobile-nav-height, 70px) + 36px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--mobile-nav-offset) + 24px + env(safe-area-inset-bottom, 0px));
   }
 
   #view-dashboard .grid-2 {
@@ -7288,5 +7384,164 @@ body:not([data-active-module]) .main:has(> #view-dashboard.view--active) {
 
   #view-dashboard .stat-card__value {
     font-size: clamp(15px, 4.4vw, 20px);
+  }
+}
+
+/* ===== Finger-Following Swipe Pager (Viewport, Layers & 60fps Smoothness) ===== */
+.sp-viewport {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  contain: layout paint;
+}
+
+.view.sp-sub-host.active,
+.view.sp-sub-host.view--active,
+.view.sp-sub-host.sp-layer {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  overflow: hidden !important;
+  padding-bottom: 0 !important;
+}
+
+.view.sp-sub-host > :not(.sp-sub-viewport) {
+  flex-shrink: 0;
+}
+
+.sp-sub-viewport {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  contain: layout paint;
+}
+
+.sp-sub-viewport--fill {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.sp-sub-viewport--fill > .workout-tab-panel,
+.sp-sub-viewport--fill > [role="tabpanel"] {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 var(--space-8);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: auto;
+}
+
+@media (max-width: 768px) {
+  .sp-sub-viewport--fill > .workout-tab-panel,
+  .sp-sub-viewport--fill > [role="tabpanel"] {
+    padding-bottom: calc(var(--mobile-nav-offset) + 24px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.sp-viewport--dragging,
+.is-dragging {
+  position: relative !important;
+  overflow: hidden !important;
+  contain: layout paint !important;
+}
+
+.view.sp-swiped-in {
+  animation: none !important;
+}
+
+/* Both current and neighbour page layers sit identically at inset:0 during drag */
+.view.sp-layer,
+.timer-panel.sp-layer,
+.workout-tab-panel.sp-layer,
+[role="tabpanel"].sp-layer {
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain !important;
+  scroll-behavior: auto !important;
+  backface-visibility: hidden !important;
+  -webkit-backface-visibility: hidden !important;
+  animation: none !important;
+}
+
+.view.sp-sub-host.sp-layer {
+  display: flex !important;
+  overflow: hidden !important;
+}
+
+.sp-layer--current {
+  z-index: 1;
+}
+
+.sp-layer--neighbor {
+  pointer-events: none !important;
+  z-index: 2;
+}
+
+/* Simplify shadows/blurs/filters strictly during drag for smooth 60fps compositing */
+.is-dragging .sp-layer {
+  box-shadow: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scrollbar-width: none !important;
+}
+
+.is-dragging .sp-layer::-webkit-scrollbar {
+  display: none !important;
+}
+
+.is-dragging .sp-layer .card,
+.is-dragging .sp-layer .stat-card,
+.is-dragging .sp-layer .wrapped-card,
+.is-dragging .sp-layer .rank-showcase,
+.is-dragging .sp-layer .badge-card,
+.is-dragging .sp-layer .st-card,
+.is-dragging .sp-layer .sa-card,
+.is-dragging .sp-layer .hero,
+.is-dragging .sp-layer .progress-card,
+.is-dragging .sp-layer .syllabus-card,
+.is-dragging .sp-layer .notes-card,
+.is-dragging .sp-layer .workout-routine-card,
+.is-dragging .sp-layer .workout-history-card,
+.is-dragging .sp-layer .wt-hero-card {
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Subtle underline progress follow on Step Stats tabs during drag (no rest-state visual change) */
+.st-tab.sp-tab-dragging[aria-selected="true"]::after {
+  transform: translate3d(var(--sp-tab-shift, 0px), 0, 0);
+  transition: transform var(--sp-tab-transition, 0ms) cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view.sp-layer,
+  .timer-panel.sp-layer,
+  .workout-tab-panel.sp-layer,
+  [role="tabpanel"].sp-layer,
+  .st-tab.sp-tab-dragging[aria-selected="true"]::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

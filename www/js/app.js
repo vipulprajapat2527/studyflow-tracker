@@ -23,7 +23,31 @@ let currentAppModule =
 let currentAppTheme = localStorage.getItem("lifeflow_theme") || "purple";
 
 document.addEventListener("DOMContentLoaded", () => {
-  switchLifeFlowModule(currentAppModule);
+  if (window.MeShineNav) {
+    window.MeShineNav.setViewRenderer((viewName) => {
+      openView(viewName, { fromHistory: true });
+    });
+    window.MeShineNav.setModuleSwitcher((moduleKey, rootView) => {
+      switchLifeFlowModule(moduleKey, rootView);
+    });
+  }
+
+  const launchTarget =
+    window.MeShineNav && typeof window.MeShineNav.parseLaunchTarget === "function"
+      ? window.MeShineNav.parseLaunchTarget()
+      : null;
+  if (launchTarget) {
+    switchLifeFlowModule(launchTarget.module, launchTarget.view);
+    if (launchTarget.subTab && window.MeShineNav) {
+      window.MeShineNav.setRoot(
+        launchTarget.module,
+        launchTarget.view,
+        launchTarget.subTab,
+      );
+    }
+  } else {
+    switchLifeFlowModule(currentAppModule);
+  }
   applyLifeFlowTheme(currentAppTheme);
 
   // System Switcher click listener
@@ -47,7 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 });
 
-function switchLifeFlowModule(moduleKey) {
+function switchLifeFlowModule(moduleKey, rootViewOverride) {
   if (!MODULE_CONFIG[moduleKey]) moduleKey = "study";
   currentAppModule = moduleKey;
   localStorage.setItem("lifeflow_active_module", moduleKey);
@@ -64,9 +88,12 @@ function switchLifeFlowModule(moduleKey) {
     }
   });
 
-  // Open default view for the selected module
-  const targetView = MODULE_CONFIG[moduleKey].defaultView;
-  openView(targetView);
+  // Open default view (or explicit deep-link root view) and reset in-tracker nav stack
+  const targetView = rootViewOverride || MODULE_CONFIG[moduleKey].defaultView;
+  if (window.MeShineNav && typeof window.MeShineNav.resetForTracker === "function") {
+    window.MeShineNav.resetForTracker(moduleKey, targetView);
+  }
+  openView(targetView, { fromHistory: true });
   if (window.appDrawer && typeof window.appDrawer.close === "function") {
     window.appDrawer.close();
   }
@@ -87,33 +114,43 @@ function applyLifeFlowTheme(themeName) {
   });
 }
 
-function openView(viewName) {
+function openView(viewName, opts) {
   if (!viewName) return;
 
   // Deactivate all views
   document.querySelectorAll(".view").forEach((v) => {
     v.style.display = "none";
-    v.classList.remove("active");
+    v.classList.remove("active", "view--active");
   });
 
   // Deactivate all nav items
   document
-    .querySelectorAll(".nav-item")
+    .querySelectorAll(".nav-item, .mobile-nav__item")
     .forEach((b) => b.classList.remove("active"));
 
   // Target view
   const target = document.getElementById("view-" + viewName);
   if (target) {
     target.style.display = "block";
-    target.classList.add("active");
+    target.classList.add("active", "view--active");
   }
 
   // Highlight active nav item matching viewName
   document
-    .querySelectorAll(`.nav-item[data-view="${viewName}"]`)
+    .querySelectorAll(
+      `.nav-item[data-view="${viewName}"], .mobile-nav__item[data-view="${viewName}"]`,
+    )
     .forEach((btn) => {
       btn.classList.add("active");
     });
+
+  if (
+    !(opts && opts.fromHistory) &&
+    window.MeShineNav &&
+    typeof window.MeShineNav.push === "function"
+  ) {
+    window.MeShineNav.push(viewName);
+  }
 }
 
 // Global Nav & View Click Handler
@@ -579,14 +616,9 @@ function setRingProgress(el, current, total) {
   el.style.strokeDashoffset = Math.max(0, offset);
 }
 
-function navigateTo(view) {
-  $$(".view").forEach((v) => v.classList.remove("view--active"));
-  $$(".nav-item, .mobile-nav__item").forEach((n) =>
-    n.classList.remove("active"),
-  );
-  const target = $(`#view-${view}`);
-  if (target) target.classList.add("view--active");
-  $$(`[data-view="${view}"]`).forEach((n) => n.classList.add("active"));
+function navigateTo(view, opts) {
+  if (!view) return;
+  openView(view, opts);
   if (window.appDrawer && typeof window.appDrawer.close === "function") {
     window.appDrawer.close();
   } else {
@@ -1474,11 +1506,6 @@ async function shareWrappedCard() {
     return;
   }
 
-  if (typeof html2canvas === "undefined") {
-    alert("Error: html2canvas library is not loaded yet. Please try again.");
-    return;
-  }
-
   const originalText = btn ? btn.innerText : "📸 Share Progress Card";
   if (btn) btn.innerText = "⏳ Generating Card...";
 
@@ -1487,14 +1514,8 @@ async function shareWrappedCard() {
       syncWrappedCardData();
     }
 
-    // 1. Render card to canvas
-    const canvas = await html2canvas(card, {
-      scale: 2,
-      useCORS: true,
-      allowTaint: true,
-      backgroundColor: "#2ecc71",
-    });
-
+    // 1. Render card to canvas using active 135deg linear gradient & palette text color
+    const canvas = await renderWrappedCardToCanvas(card);
     const imageDataUrl = canvas.toDataURL("image/png");
 
     try {
@@ -1604,47 +1625,366 @@ function autoSyncCardData() {
 
 // App chalte hi har 2 second me card ko live sync karega
 setInterval(autoSyncCardData, 2000);
-// --- Smart 10 Themes Switcher (Direct CSS Injector) ---
-const themeColorMap = {
-  purple: { primary: "#6c5ce7", accent: "#a29bfe" },
-  pink: { primary: "#fd79a8", accent: "#ffb8d2" },
-  lavender: { primary: "#a29bfe", accent: "#d6d2ff" },
-  rose: { primary: "#e84393", accent: "#ff76b8" },
-  peach: { primary: "#ff7675", accent: "#ffabe7" },
-  mint: { primary: "#00b894", accent: "#55efc4" },
-  sky: { primary: "#0984e3", accent: "#74b9ff" },
-  cyan: { primary: "#00cec9", accent: "#81ecec" },
-  butter: { primary: "#fdcb6e", accent: "#ffeaa7" },
-  emerald: { primary: "#2ed573", accent: "#7bed9f" },
-};
+// --- Study Analytics Wrapped Card Gradients (Tap-to-Cycle) ---
+const WRAPPED_CARD_PALETTES = [
+  { name: "Electric Violet", from: "#7C3AED", to: "#C026D3", textColor: "#FFFFFF" },
+  { name: "Sunset Pop", from: "#FF3D81", to: "#FF8A3D", textColor: "#FFFFFF" },
+  { name: "Cyber Blue", from: "#2563FF", to: "#00D4FF", textColor: "#FFFFFF" },
+  { name: "Mint Fresh", from: "#00C896", to: "#7CF5C6", textColor: "#053B2C" },
+  { name: "Lime Acid", from: "#84CC16", to: "#D9F99D", textColor: "#1F3305" },
+  { name: "Bubblegum", from: "#F472B6", to: "#A78BFA", textColor: "#FFFFFF" },
+  { name: "Peach Lavender", from: "#FB923C", to: "#E879F9", textColor: "#FFFFFF" },
+  { name: "Midnight Neon", from: "#1E1B4B", to: "#6D28D9", textColor: "#FFFFFF" },
+];
 
-function changeAppTheme(themeName) {
-  const theme = themeColorMap[themeName] || themeColorMap["purple"];
+const WRAPPED_PALETTE_STORAGE_KEY = "studyflow_theme";
+let currentWrappedPaletteIndex = 0;
 
-  // Apply accent color only to the exportable Wrapped Card without breaking global Light/Dark mode
-  let styleTag = document.getElementById("dynamic-theme-override");
-  if (!styleTag) {
-    styleTag = document.createElement("style");
-    styleTag.id = "dynamic-theme-override";
-    document.head.appendChild(styleTag);
-  }
-
-  styleTag.innerHTML = `
-    .wrapped-card {
-      background: ${theme.primary} !important;
-    }
-    .wrapped-hero h2 {
-      color: ${theme.accent} !important;
-    }
-  `;
-
-  localStorage.setItem("studyflow_theme", themeName);
+function parseWrappedHexColor(hex) {
+  const clean = String(hex || "#FFFFFF").replace("#", "").trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean;
+  const num = Number.parseInt(full, 16);
+  if (Number.isNaN(num)) return { r: 255, g: 255, b: 255 };
+  return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
 }
 
-// Wrapped card initial accent
+function getWrappedRelativeLuminance(rgb) {
+  const toLinear = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return (
+    0.2126 * toLinear(rgb.r) +
+    0.7152 * toLinear(rgb.g) +
+    0.0722 * toLinear(rgb.b)
+  );
+}
+
+function getWrappedContrastRatio(lumA, lumB) {
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function getWrappedPaletteStyles(palette) {
+  const textRgb = parseWrappedHexColor(palette.textColor);
+  const textLum = getWrappedRelativeLuminance(textRgb);
+  const isLightText = textLum > 0.5;
+
+  const boxOverlayRgb = isLightText
+    ? { r: 255, g: 255, b: 255 }
+    : { r: 0, g: 0, b: 0 };
+  const boxOverlayAlpha = isLightText ? 0.18 : 0.12;
+  const boxBg = isLightText
+    ? "rgba(255, 255, 255, 0.18)"
+    : "rgba(0, 0, 0, 0.12)";
+  const borderColor = isLightText
+    ? "rgba(255, 255, 255, 0.22)"
+    : "rgba(0, 0, 0, 0.14)";
+  const mutedAlpha = isLightText ? 0.9 : 0.85;
+  const mutedTextColor = `rgba(${textRgb.r}, ${textRgb.g}, ${textRgb.b}, ${mutedAlpha})`;
+  const textShadow = isLightText ? "0 1px 2px rgba(0, 0, 0, 0.18)" : "none";
+
+  // Check contrast of yellow rank text (#FDE047) on the blended badge area (75% down gradient)
+  const fromRgb = parseWrappedHexColor(palette.from);
+  const toRgb = parseWrappedHexColor(palette.to);
+  const mix = (a, b, t) => a + (b - a) * t;
+  const badgeBase = {
+    r: mix(fromRgb.r, toRgb.r, 0.75),
+    g: mix(fromRgb.g, toRgb.g, 0.75),
+    b: mix(fromRgb.b, toRgb.b, 0.75),
+  };
+  const badgeBlended = {
+    r: mix(badgeBase.r, boxOverlayRgb.r, boxOverlayAlpha),
+    g: mix(badgeBase.g, boxOverlayRgb.g, boxOverlayAlpha),
+    b: mix(badgeBase.b, boxOverlayRgb.b, boxOverlayAlpha),
+  };
+  const badgeLum = getWrappedRelativeLuminance(badgeBlended);
+  const yellowLum = getWrappedRelativeLuminance(parseWrappedHexColor("#FDE047"));
+  const rankColor =
+    getWrappedContrastRatio(yellowLum, badgeLum) >= 4.0
+      ? "#FDE047"
+      : palette.textColor;
+
+  return {
+    isLightText,
+    textColor: palette.textColor,
+    mutedTextColor,
+    boxBg,
+    borderColor,
+    rankColor,
+    textShadow,
+  };
+}
+
+function getSavedWrappedPaletteIndex() {
+  try {
+    const raw = localStorage.getItem(WRAPPED_PALETTE_STORAGE_KEY);
+    if (raw === null || !/^\d+$/.test(raw.trim())) {
+      localStorage.setItem(WRAPPED_PALETTE_STORAGE_KEY, "0");
+      return 0;
+    }
+    const idx = Number.parseInt(raw.trim(), 10);
+    if (
+      !Number.isInteger(idx) ||
+      idx < 0 ||
+      idx >= WRAPPED_CARD_PALETTES.length
+    ) {
+      localStorage.setItem(WRAPPED_PALETTE_STORAGE_KEY, "0");
+      return 0;
+    }
+    return idx;
+  } catch (_err) {
+    return 0;
+  }
+}
+
+function getCurrentWrappedPalette() {
+  return (
+    WRAPPED_CARD_PALETTES[currentWrappedPaletteIndex] ||
+    WRAPPED_CARD_PALETTES[0]
+  );
+}
+
+function applyWrappedCardPalette(index, persist = true) {
+  const count = WRAPPED_CARD_PALETTES.length;
+  const safeIndex =
+    Number.isInteger(index) && index >= 0 ? index % count : 0;
+  currentWrappedPaletteIndex = safeIndex;
+
+  const palette = WRAPPED_CARD_PALETTES[safeIndex];
+  const styles = getWrappedPaletteStyles(palette);
+  const card = document.getElementById("study-wrapped-card");
+
+  if (card) {
+    card.style.setProperty("--wrapped-from", palette.from);
+    card.style.setProperty("--wrapped-to", palette.to);
+    card.style.setProperty("--wrapped-text", styles.textColor);
+    card.style.setProperty("--wrapped-text-muted", styles.mutedTextColor);
+    card.style.setProperty("--wrapped-box-bg", styles.boxBg);
+    card.style.setProperty("--wrapped-border", styles.borderColor);
+    card.style.setProperty("--wrapped-rank-color", styles.rankColor);
+    card.style.setProperty("--wrapped-text-shadow", styles.textShadow);
+    card.dataset.paletteIndex = String(safeIndex);
+    card.dataset.paletteName = palette.name;
+  }
+
+  if (persist) {
+    try {
+      localStorage.setItem(WRAPPED_PALETTE_STORAGE_KEY, String(safeIndex));
+    } catch (_err) {
+      // Ignore storage write failures
+    }
+  }
+}
+
+function cycleWrappedCardPalette() {
+  applyWrappedCardPalette(
+    (currentWrappedPaletteIndex + 1) % WRAPPED_CARD_PALETTES.length,
+    true,
+  );
+}
+
+function createWrappedCardLinearGradient(ctx, width, height, palette) {
+  const x0 = (width - height) / 4;
+  const y0 = (height - width) / 4;
+  const x1 = (3 * width + height) / 4;
+  const y1 = (3 * height + width) / 4;
+  const gradient = ctx.createLinearGradient(x0, y0, x1, y1);
+  gradient.addColorStop(0, palette.from);
+  gradient.addColorStop(1, palette.to);
+  return gradient;
+}
+
+function drawWrappedRoundedRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+async function renderWrappedCardToCanvas(card) {
+  const palette = getCurrentWrappedPalette();
+  const styles = getWrappedPaletteStyles(palette);
+  const scale = 2;
+  const rect = card.getBoundingClientRect();
+  const cssWidth = Math.max(1, Math.round(rect.width || 360));
+  const cssHeight = Math.max(1, Math.round(rect.height || 390));
+
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = cssWidth * scale;
+  outCanvas.height = cssHeight * scale;
+  const ctx = outCanvas.getContext("2d");
+
+  // Paint true 135deg canvas linear gradient matching the active palette
+  ctx.fillStyle = createWrappedCardLinearGradient(
+    ctx,
+    outCanvas.width,
+    outCanvas.height,
+    palette,
+  );
+  ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+  if (typeof html2canvas !== "undefined") {
+    const overlayCanvas = await html2canvas(card, {
+      scale,
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: null,
+      onclone: (clonedDoc) => {
+        const clonedCard = clonedDoc.getElementById("study-wrapped-card");
+        if (!clonedCard) return;
+        clonedCard.style.background = "transparent";
+        clonedCard.style.backgroundImage = "none";
+        clonedCard.style.boxShadow = "none";
+        clonedCard.style.borderRadius = "0";
+        clonedCard.style.transform = "none";
+        clonedCard.style.transition = "none";
+        clonedCard.style.color = styles.textColor;
+        clonedCard.style.textShadow = styles.textShadow;
+
+        clonedCard
+          .querySelectorAll(".wrapped-tag, .wrapped-hero, .stat-box, .wrapped-badge")
+          .forEach((el) => {
+            el.style.backgroundColor = styles.boxBg;
+            el.style.transition = "none";
+          });
+        clonedCard
+          .querySelectorAll(".wrapped-logo, .wrapped-tag, .wrapped-hero h2, .stat-box span, .wrapped-badge")
+          .forEach((el) => {
+            el.style.color = styles.textColor;
+            el.style.transition = "none";
+          });
+        clonedCard
+          .querySelectorAll(".wrapped-hero p, .stat-box small, .wrapped-footer p")
+          .forEach((el) => {
+            el.style.color = styles.mutedTextColor;
+            el.style.transition = "none";
+          });
+        const rankStrong = clonedCard.querySelector(".wrapped-badge strong");
+        if (rankStrong) {
+          rankStrong.style.color = styles.rankColor;
+          rankStrong.style.transition = "none";
+        }
+        const footer = clonedCard.querySelector(".wrapped-footer");
+        if (footer) {
+          footer.style.borderTopColor = styles.borderColor;
+          footer.style.transition = "none";
+        }
+      },
+    });
+    ctx.drawImage(overlayCanvas, 0, 0, outCanvas.width, outCanvas.height);
+    return outCanvas;
+  }
+
+  // Fallback Canvas 2D layout if html2canvas is unavailable (e.g. offline)
+  ctx.scale(scale, scale);
+  const pad = 20;
+  const innerW = cssWidth - pad * 2;
+  const hoursText = document.getElementById("wrapped-hours")?.innerText || "0h 0m";
+  const streakText = document.getElementById("wrapped-streak")?.innerText || "🔥 0 Days";
+  const subjectText = document.getElementById("wrapped-subject")?.innerText || "📚 None";
+  const rankText = document.getElementById("wrapped-rank")?.innerText || "Beginner 🏆";
+
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = styles.textColor;
+  ctx.font = "900 18px Nunito, system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("MESHINE", pad, pad + 14);
+
+  drawWrappedRoundedRect(ctx, cssWidth - pad - 110, pad + 2, 110, 24, 12);
+  ctx.fillStyle = styles.boxBg;
+  ctx.fill();
+  ctx.fillStyle = styles.textColor;
+  ctx.font = "800 11px Nunito, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("WEEKLY REPORT", cssWidth - pad - 55, pad + 14);
+
+  const heroY = pad + 44;
+  drawWrappedRoundedRect(ctx, pad, heroY, innerW, 92, 18);
+  ctx.fillStyle = styles.boxBg;
+  ctx.fill();
+  ctx.fillStyle = styles.textColor;
+  ctx.font = "900 36px Nunito, system-ui, sans-serif";
+  ctx.fillText(hoursText, cssWidth / 2, heroY + 38);
+  ctx.fillStyle = styles.mutedTextColor;
+  ctx.font = "600 13px Inter, system-ui, sans-serif";
+  ctx.fillText("Studied This Week", cssWidth / 2, heroY + 70);
+
+  const gridY = heroY + 104;
+  const boxW = (innerW - 8) / 2;
+  [
+    { val: streakText, label: "Current Streak", x: pad },
+    { val: subjectText, label: "Top Subject", x: pad + boxW + 8 },
+  ].forEach((item) => {
+    drawWrappedRoundedRect(ctx, item.x, gridY, boxW, 64, 16);
+    ctx.fillStyle = styles.boxBg;
+    ctx.fill();
+    ctx.fillStyle = styles.textColor;
+    ctx.font = "900 15px Nunito, system-ui, sans-serif";
+    ctx.fillText(item.val, item.x + boxW / 2, gridY + 24);
+    ctx.fillStyle = styles.mutedTextColor;
+    ctx.font = "700 11px Inter, system-ui, sans-serif";
+    ctx.fillText(item.label, item.x + boxW / 2, gridY + 46);
+  });
+
+  const badgeY = gridY + 76;
+  drawWrappedRoundedRect(ctx, pad, badgeY, innerW, 44, 16);
+  ctx.fillStyle = styles.boxBg;
+  ctx.fill();
+  ctx.font = "600 13px Inter, system-ui, sans-serif";
+  const prefix = "Rank: ";
+  const prefixW = ctx.measureText(prefix).width;
+  ctx.font = "700 13px Inter, system-ui, sans-serif";
+  const rankW = ctx.measureText(rankText).width;
+  const startX = (cssWidth - (prefixW + rankW)) / 2;
+  ctx.textAlign = "left";
+  ctx.fillStyle = styles.textColor;
+  ctx.font = "600 13px Inter, system-ui, sans-serif";
+  ctx.fillText(prefix, startX, badgeY + 22);
+  ctx.fillStyle = styles.rankColor;
+  ctx.font = "700 13px Inter, system-ui, sans-serif";
+  ctx.fillText(rankText, startX + prefixW, badgeY + 22);
+
+  const footerY = badgeY + 56;
+  ctx.strokeStyle = styles.borderColor;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, footerY);
+  ctx.lineTo(cssWidth - pad, footerY);
+  ctx.stroke();
+  ctx.fillStyle = styles.mutedTextColor;
+  ctx.font = "600 11px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("Track your study goals with MeShine 🚀", cssWidth / 2, footerY + 20);
+
+  return outCanvas;
+}
+
+// Initialize wrapped card gradient & tap-to-cycle interaction
 window.addEventListener("DOMContentLoaded", function () {
-  const savedTheme = localStorage.getItem("studyflow_theme") || "purple";
-  changeAppTheme(savedTheme);
+  applyWrappedCardPalette(getSavedWrappedPaletteIndex(), false);
+
+  const card = document.getElementById("study-wrapped-card");
+  if (card) {
+    card.addEventListener("click", cycleWrappedCardPalette);
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        cycleWrappedCardPalette();
+      }
+    });
+  }
 });
 // --- Syllabus Tracker (Connected to App's Subjects) ---
 let syllabusTasks =

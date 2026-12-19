@@ -29,9 +29,10 @@ dialog.st-dialog {
 #view-step-dashboard,
 #view-step-calendar,
 #view-step-analytics {
-  max-width: 720px;
-  margin: 0 auto;
-  padding-bottom: 1.5rem;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding-inline: max(var(--page-px), calc((100% - 720px) / 2));
   overflow-x: hidden;
 }
 
